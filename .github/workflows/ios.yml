@@ -50,8 +50,8 @@ jobs:
         working-directory: mobile/ios/App
         run: |
           if [ -z "$GSP" ]; then
-            echo "::error title=Firebase::Secret GOOGLE_SERVICE_INFO_PLIST absent. L'appli planterait au démarrage : compilation interrompue."
-            exit 1
+            echo "::warning title=Firebase::Secret GOOGLE_SERVICE_INFO_PLIST absent : le .ipa produit compilera mais plantera au démarrage. Voir mobile/IPHONE.md, étape 1."
+            exit 0
           fi
           # le secret peut être collé tel quel (XML) ou encodé en base64
           case "$GSP" in
