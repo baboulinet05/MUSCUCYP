@@ -1,0 +1,146 @@
+name: iPhone (.ipa non signé)
+# Compile l'appli iPhone dans le cloud, sans Mac.
+# Le .ipa produit n'est PAS signé : il s'installe avec Sideloadly ou AltStore,
+# qui le resignent avec un identifiant Apple gratuit (voir mobile/IPHONE.md).
+#
+# Le projet Xcode n'est pas dans le dépôt : il est régénéré à chaque compilation
+# par « cap add ios » à partir de capacitor.config.json, puis personnalisé ici
+# (icône, écran de démarrage, Firebase, schémas d'URL).
+#
+# Secret à créer dans GitHub → Settings → Secrets and variables → Actions :
+#   GOOGLE_SERVICE_INFO_PLIST  (contenu du fichier GoogleService-Info.plist
+#                               téléchargé depuis Firebase, collé tel quel)
+# Sans ce secret l'appli compile mais plante au démarrage : Firebase l'exige.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'dev/**']
+    paths: ['index.html', 'css/**', 'js/**', 'media/**', 'lib/**', 'mobile/**', '.github/workflows/ios.yml']
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Numéro de version (repris d'Android)
+        id: ver
+        run: |
+          G=mobile/android/app/build.gradle
+          NAME=$(grep -m1 versionName "$G" | sed 's/.*"\(.*\)".*/\1/')
+          CODE=$(grep -m1 versionCode "$G" | tr -dc 0-9)
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Version::$NAME ($CODE)"
+
+      - name: Préparer l'appli et générer le projet Xcode
+        working-directory: mobile
+        run: |
+          npm install --no-audit --no-fund
+          node copy-web.js
+          npx cap add ios
+
+      - name: Firebase (connexion Google et sauvegarde cloud)
+        id: fb
+        env:
+          GSP: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+          GSP_VAR: ${{ vars.GOOGLE_SERVICE_INFO_PLIST }}
+          GSP_ALT: ${{ secrets.GOOGLE_SERVICES_PLIST }}
+        working-directory: mobile/ios/App
+        run: |
+          # la valeur peut avoir été saisie côté « Secrets » ou côté « Variables »
+          [ -z "$GSP" ] && GSP="$GSP_VAR"
+          [ -z "$GSP" ] && GSP="$GSP_ALT"
+          if [ -z "$GSP" ]; then
+            echo "::warning title=Firebase::Rien trouvé sous GOOGLE_SERVICE_INFO_PLIST, ni dans les secrets ni dans les variables du dépôt. Le .ipa compilera mais plantera au démarrage. Vérifier : Settings > Secrets and variables > Actions > onglet Secrets > Repository secrets."
+            exit 0
+          fi
+          echo "::notice title=Firebase::fichier de configuration reçu ($(printf '%s' "$GSP" | wc -c | tr -d ' ') caractères)"
+          # le secret peut être collé tel quel (XML) ou encodé en base64
+          case "$GSP" in
+            *'<?xml'*) printf '%s' "$GSP" > App/GoogleService-Info.plist ;;
+            *) printf '%s' "$GSP" | base64 -d > App/GoogleService-Info.plist ;;
+          esac
+          BID=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" App/GoogleService-Info.plist)
+          RID=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" App/GoogleService-Info.plist)
+          echo "::notice title=Firebase::appli iOS $BID trouvée dans le fichier"
+          if [ "$BID" != "fr.carnetdefonte.app" ]; then
+            echo "::error title=Firebase::Le fichier concerne $BID et non fr.carnetdefonte.app. Recrée l'appli iOS dans Firebase avec le bon identifiant."
+            exit 1
+          fi
+          # schémas d'URL : retour de la connexion Google, et liens d'invitation entre potes
+          P=App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$P" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $RID" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes array" "$P"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes:0 string carnetdefonte" "$P"
+          # le fichier doit être embarqué dans l'appli, donc déclaré dans le projet Xcode
+          ruby -e "require 'xcodeproj'" 2>/dev/null || sudo gem install xcodeproj --no-document
+          ruby -e '
+            require "xcodeproj"
+            p = Xcodeproj::Project.open("App.xcodeproj")
+            t = p.targets.find { |x| x.name == "App" }
+            g = p.main_group.find_subpath("App", true)
+            name = "GoogleService-Info.plist"
+            unless t.resources_build_phase.files.any? { |f| f.file_ref && f.file_ref.display_name == name }
+              t.resources_build_phase.add_file_reference(g.new_file(name))
+            end
+            p.save
+            puts "GoogleService-Info.plist ajouté aux ressources"
+          '
+
+      - name: Icône et écran de démarrage
+        working-directory: mobile
+        run: |
+          A=ios/App/App/Assets.xcassets
+          rm -f "$A/AppIcon.appiconset/"*.png "$A/Splash.imageset/"*.png
+          cp ios-res/AppIcon-1024.png "$A/AppIcon.appiconset/"
+          cp ios-res/Contents-AppIcon.json "$A/AppIcon.appiconset/Contents.json"
+          cp ios-res/splash-2732x2732.png "$A/Splash.imageset/"
+          cp ios-res/Contents-Splash.json "$A/Splash.imageset/Contents.json"
+
+      - name: Installer les dépendances natives
+        working-directory: mobile
+        run: |
+          npx cap sync ios
+          echo "Contenu du projet iOS :" && ls ios/App
+
+      - name: Compiler sans signature
+        working-directory: mobile/ios/App
+        run: |
+          set -o pipefail
+          # Capacitor 8 utilise Swift Package Manager : il n'y a plus de .xcworkspace,
+          # sauf si des plugins passent encore par CocoaPods.
+          if [ -d App.xcworkspace ]; then TARGET=(-workspace App.xcworkspace); else TARGET=(-project App.xcodeproj); fi
+          echo "::notice title=Projet::${TARGET[*]}"
+          if ! xcodebuild "${TARGET[@]}" -scheme App \
+              -configuration Release -sdk iphoneos \
+              -derivedDataPath "$RUNNER_TEMP/build" \
+              MARKETING_VERSION='${{ steps.ver.outputs.name }}' \
+              CURRENT_PROJECT_VERSION='${{ steps.ver.outputs.code }}' \
+              CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+              DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
+              build 2>&1 | tee /tmp/xcode.log; then
+            grep -E "error:|fatal|The following build commands failed" /tmp/xcode.log | head -25 | while IFS= read -r l; do echo "::error title=Compilation::$l"; done
+            mkdir -p /tmp/cilog && cd /tmp/cilog && git init -q && tail -c 200000 /tmp/xcode.log > xcode-tail.log
+            git config user.email ci@carnetdefonte && git config user.name ci && git add . && git commit -qm "journal iOS $GITHUB_RUN_ID"
+            git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/ci-log-ios || true
+            exit 1
+          fi
+
+      - name: Empaqueter le .ipa
+        run: |
+          cd "$RUNNER_TEMP/build/Build/Products/Release-iphoneos"
+          mkdir -p Payload
+          cp -R App.app Payload/
+          zip -qry "$RUNNER_TEMP/Carnet-de-fonte-${{ steps.ver.outputs.name }}.ipa" Payload
+          echo "::notice title=Terminé::.ipa prêt ($(du -h "$RUNNER_TEMP/Carnet-de-fonte-${{ steps.ver.outputs.name }}.ipa" | cut -f1)) — à récupérer dans les artefacts, puis à installer avec Sideloadly"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ipa-iphone
+          path: ${{ runner.temp }}/*.ipa

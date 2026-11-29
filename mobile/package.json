@@ -2,22 +2,24 @@
   "name": "carnet-de-fonte-mobile",
   "version": "4.0.0",
   "private": true,
-  "description": "Carnet de fonte pour Android (Capacitor)",
+  "description": "Carnet de fonte pour Android et iPhone (Capacitor)",
   "scripts": {
     "web": "node copy-web.js",
     "sync": "node copy-web.js && cap sync android",
-    "open": "cap open android"
+    "open": "cap open android",
+    "sync-ios": "node copy-web.js && cap sync ios"
   },
   "dependencies": {
+    "@capacitor-community/in-app-review": "^8.0.0",
+    "@capacitor-firebase/authentication": "^8.0.0",
+    "@capacitor-firebase/crashlytics": "^8.0.0",
     "@capacitor/android": "^8.5.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.5.3",
     "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/ios": "^8.5.3",
     "@capacitor/local-notifications": "^8.3.1",
-    "@capacitor/share": "^8.0.3",
-    "@capacitor-firebase/authentication": "^8.0.0",
-    "@capacitor-community/in-app-review": "^8.0.0",
-    "@capacitor-firebase/crashlytics": "^8.0.0"
+    "@capacitor/share": "^8.0.3"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.5.3"
