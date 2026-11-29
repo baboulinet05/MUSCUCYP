@@ -72,12 +72,23 @@ jobs:
             exit 1
           fi
           # schémas d'URL : retour de la connexion Google, et liens d'invitation entre potes
-          P=App/Info.plist
-          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$P" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$P"
-          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $RID" "$P"
-          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes array" "$P"
-          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes:0 string carnetdefonte" "$P"
+          RID="$RID" python3 - <<'PY'
+          import os, plistlib
+          p = 'App/Info.plist'
+          d = plistlib.load(open(p, 'rb'))
+          want = [os.environ['RID'], 'carnetdefonte']
+          have = {s for t in d.get('CFBundleURLTypes', []) for s in t.get('CFBundleURLSchemes', [])}
+          types = d.get('CFBundleURLTypes', [])
+          for i, s in enumerate(want):
+              if s not in have:
+                  types.append({'CFBundleURLName': 'fr.carnetdefonte.app.%d' % i,
+                                'CFBundleTypeRole': 'Editor',
+                                'CFBundleURLSchemes': [s]})
+          d['CFBundleURLTypes'] = types
+          plistlib.dump(d, open(p, 'wb'))
+          print('schémas d\'URL enregistrés :',
+                [s for t in types for s in t.get('CFBundleURLSchemes', [])])
+          PY
           # le fichier doit être embarqué dans l'appli, donc déclaré dans le projet Xcode
           ruby -e "require 'xcodeproj'" 2>/dev/null || sudo gem install xcodeproj --no-document
           ruby -e '
