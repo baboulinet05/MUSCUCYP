@@ -97,15 +97,21 @@ jobs:
           cp ios-res/splash-2732x2732.png "$A/Splash.imageset/"
           cp ios-res/Contents-Splash.json "$A/Splash.imageset/Contents.json"
 
-      - name: Installer les dépendances natives (CocoaPods)
+      - name: Installer les dépendances natives
         working-directory: mobile
-        run: npx cap sync ios
+        run: |
+          npx cap sync ios
+          echo "Contenu du projet iOS :" && ls ios/App
 
       - name: Compiler sans signature
         working-directory: mobile/ios/App
         run: |
           set -o pipefail
-          if ! xcodebuild -workspace App.xcworkspace -scheme App \
+          # Capacitor 8 utilise Swift Package Manager : il n'y a plus de .xcworkspace,
+          # sauf si des plugins passent encore par CocoaPods.
+          if [ -d App.xcworkspace ]; then TARGET=(-workspace App.xcworkspace); else TARGET=(-project App.xcodeproj); fi
+          echo "::notice title=Projet::${TARGET[*]}"
+          if ! xcodebuild "${TARGET[@]}" -scheme App \
               -configuration Release -sdk iphoneos \
               -derivedDataPath "$RUNNER_TEMP/build" \
               MARKETING_VERSION='${{ steps.ver.outputs.name }}' \
