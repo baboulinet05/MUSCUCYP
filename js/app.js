@@ -65,7 +65,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='4.2';
+const APP_VERSION='4.3';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1212,8 +1212,12 @@ function fbLoad(){if(fbReady)return fbReady;const b=`https://www.gstatic.com/fir
     .catch(e=>{fbReady=null;throw new Error('Impossible de joindre Google. Vérifie ta connexion internet.')});return fbReady}
 const NATIVE_G=()=>!!(NATIVE&&CP.FirebaseAuthentication);
 async function fbNativeCred(){const r=await CP.FirebaseAuthentication.signInWithGoogle();const t=r&&r.credential&&r.credential.idToken;if(!t)throw new Error('Connexion Google annulée.');return FB.au.GoogleAuthProvider.credential(t)}
+/* Une étape peut rester bloquée sans jamais échouer (fenêtre Google qui ne revient pas vers l'appli,
+   SDK injoignable) : on borne chaque étape, sinon le bouton tourne dans le vide sans rien afficher. */
+function fbStep(p,ms,label){let t;return Promise.race([Promise.resolve(p).finally(()=>clearTimeout(t)),
+  new Promise((_,ko)=>{t=setTimeout(()=>{const e=new Error('Étape bloquée.');e.code='delai-'+label;ko(e)},ms)})])}
 async function fbSignIn(){const b=document.querySelector('[data-act="fb-login"]');
-  if(NATIVE_G()){if(b){b.disabled=true;b.textContent='Connexion…'}try{await fbLoad();const c=await fbNativeCred();const r=await FB.au.signInWithCredential(FB.A,c);await fbAfterLogin(r.user)}catch(e){fbLoginErr(e)}return}
+  if(NATIVE_G()){if(b){b.disabled=true;b.textContent='Connexion…'}try{await fbStep(fbLoad(),25000,'sdk');const c=await fbStep(fbNativeCred(),150000,'google');const r=await fbStep(FB.au.signInWithCredential(FB.A,c),30000,'firebase');await fbAfterLogin(r.user)}catch(e){fbLoginErr(e)}return}
   /* iPhone : la fenêtre Google doit s'ouvrir directement au toucher, sinon Safari la bloque sans rien dire */
   if(FB)return fbPopup();
   if(b){b.disabled=true;b.textContent='Préparation…'}
@@ -1228,6 +1232,9 @@ function fbLoginErr(e){const b=document.querySelector('[data-act="fb-login"]');i
   openDlg({title:'Connexion impossible',html:`<p class="dtext">${esc(fbErr(e))}</p><p class="muted" style="font-size:12px">${esc((e&&e.code)||'')}</p>`,buttons:[{label:'OK',kind:'primary'}]})}
 function fbErr(e){const c=e&&e.code||'';if(/unauthorized-domain/.test(c))return'Ce site n\'est pas autorisé dans Firebase : ajoute baboulinet05.github.io dans Authentication → Paramètres → Domaines autorisés.';
   if(/operation-not-allowed/.test(c))return'La connexion Google n\'est pas activée dans Firebase (Authentication → Sign-in method → Google).';if(/permission-denied/.test(c))return'Firebase a refusé l\'accès : vérifie les règles Firestore.';
+  if(/delai-sdk/.test(c))return'Le SDK Google n\'a pas pu être chargé : l\'appli n\'arrive pas à joindre gstatic.com.';
+  if(/delai-google/.test(c))return'La fenêtre Google ne revient pas vers l\'appli : le schéma d\'URL de retour n\'est pas reconnu.';
+  if(/delai-firebase/.test(c))return'Google a répondu, mais Firebase n\'a pas validé la connexion.';
   if(/network/.test(c))return'Pas de connexion internet.';return(e&&e.message)||'Erreur inconnue.'}
 async function fbAfterLogin(u){fbUser=u;S.settings.fbUid=u.uid;S.settings.fbEmail=u.email||'';S.settings.fbName=u.displayName||'';fbFlag(true);save();
   let d=null;try{d=await fbRead()}catch(e){if(!/introuvable/.test(e.message))throw e}
