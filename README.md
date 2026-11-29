@@ -17,4 +17,4 @@ Les données d'entraînement restent sur le téléphone (Réglages → Exporter 
 - `index.html` : la page ; `css/app.css` : les styles ; `js/data.js` : l'annuaire d'exercices ; `js/app.js` : l'appli.
 - `tests/run_tests.py` : tests automatiques (lancés par GitHub à chaque envoi, onglet Actions).
 - `tools/version.py 3.1` : change le numéro de version partout.
-- `store/make_store.py` : visuels de la fiche Play Store ; `mobile/` : version Android.
+- `store/make_store.py` : visuels de la fiche Play Store ; `mobile/` : versions Android et iPhone (voir `mobile/IPHONE.md`).
