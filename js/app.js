@@ -65,7 +65,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='4.3';
+const APP_VERSION='4.4';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -132,7 +132,50 @@ function load(){let r=null;try{r=localStorage.getItem(KEY);if(r){const d=JSON.pa
   if(r)try{localStorage.setItem(KEY+'-illisible-'+Date.now(),r)}catch(e){}return null}
 let S=load()||defaultState();
 let storageOK=true;
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));storageOK=true}catch(e){storageOK=false}try{if(typeof widgetSync==='function')widgetSync()}catch(e){}try{if(typeof cloudDirty==='function')cloudDirty()}catch(e){}}
+function save(){if(S.active)S.active.last=Date.now();
+  try{localStorage.setItem(KEY,JSON.stringify(S));storageOK=true}catch(e){storageOK=false;try{storageFull()}catch(e2){}}
+  try{if(typeof widgetSync==='function')widgetSync()}catch(e){}try{if(typeof cloudDirty==='function')cloudDirty()}catch(e){}try{openSync()}catch(e){}}
+
+/* Le stockage du navigateur est plafonné (environ 5 Mo). On prévient avant la saturation :
+   une fois la limite atteinte, plus aucune séance ne peut être enregistrée. */
+let fullWarn=0,nearWarn=0;
+function storageSize(){try{return (localStorage.getItem(KEY)||'').length}catch(e){return 0}}
+function storageDlg(title,html){openDlg({title,html,buttons:[{label:'Aller aux réglages',kind:'primary',fn:()=>{ui.tab='reglages';ui.editorOpen=false;renderAll()}},{label:'Plus tard',kind:'soft'}]})}
+function storageFull(){if(Date.now()-fullWarn<36e5)return;fullWarn=Date.now();
+  setTimeout(()=>storageDlg('Enregistrement impossible','<p class="derr">Le stockage de ton téléphone est plein : ta dernière modification n\'a pas pu être enregistrée.</p><p class="dtext">Exporte une sauvegarde maintenant, puis fais de la place en supprimant de vieilles séances.</p>'),60)}
+function storageCheck(){const n=storageSize();if(n<4e6||MODAL||Date.now()-nearWarn<6048e5)return;nearWarn=Date.now();
+  storageDlg('Stockage bientôt plein',`<p class="dtext">Tes données occupent ${(n/1048576).toFixed(1)} Mo, pour une limite d'environ 5 Mo.</p><p class="dtext">Exporte une sauvegarde et active la sauvegarde Google : au-delà de la limite, plus rien ne pourra être enregistré.</p>`)}
+
+/* Séance laissée ouverte : l'appli ne la clôture jamais à la place de l'utilisateur, elle la lui
+   rappelle. Sans ça une séance oubliée reste ouverte indéfiniment et bloque la suivante. */
+const STALE=3*36e5;
+let staleShown=0;
+function activeIdle(){const A=S.active;return A?Date.now()-(A.last||A.start):0}
+function activeStale(){const A=S.active;if(!A||MODAL||ui.editorOpen)return;
+  const idle=activeIdle();if(idle<STALE||Date.now()-staleShown<18e5)return;staleShown=Date.now();
+  let done=0;for(const e of A.exercises)for(const s of e.sets)if(s.done)done++;
+  openDlg({title:'Séance encore ouverte',
+    html:`<p class="dtext">« ${esc(A.name||'Séance')} » est ouverte depuis ${fmtDurLong(Date.now()-A.start)}, sans rien de nouveau depuis ${fmtDurLong(idle)}.</p>
+      <p class="dtext">${done?`${done} série${done>1?'s':''} validée${done>1?'s':''} : tu peux la terminer maintenant, elle sera enregistrée.`:'Aucune série validée : il n\'y a rien à enregistrer.'}</p>`,
+    buttons:[{label:'Reprendre',kind:'primary',fn:()=>ACTS.resume()},
+      ...(done?[{label:'La terminer',kind:'soft',fn:()=>finishWorkout()}]:[]),
+      {label:'La supprimer',kind:'danger',fn:()=>{discardWorkout();flash('Séance supprimée')}},
+      {label:'Plus tard',kind:'soft'}]})}
+
+/* Notification « séance toujours en cours » (Android et iPhone natif). Reprogrammée à chaque
+   action, donc sans cesse repoussée : elle ne sonne que si la séance a vraiment été abandonnée. */
+const OPEN_ID=7;
+let openT=null;
+function openSync(){if(!NATIVE||!CP.LocalNotifications)return;clearTimeout(openT);openT=setTimeout(openGo,1200)}
+async function openGo(){const LN=CP.LocalNotifications;
+  try{await LN.cancel({notifications:[{id:OPEN_ID}]})}catch(e){}
+  const A=S.active;if(!A)return;
+  try{await LN.createChannel({id:'seance',name:'Séance en cours',description:'Rappelle une séance laissée ouverte',importance:3})}catch(e){}
+  const at=new Date((A.last||A.start)+STALE);if(at.getTime()<Date.now()+6e4)return;
+  try{await LN.schedule({notifications:[{id:OPEN_ID,channelId:'seance',
+    title:EN?'Workout still open':'Séance toujours en cours',
+    body:(A.name||(EN?'Workout':'Séance'))+(EN?' — tap to finish or resume it.':' — touche pour la terminer ou la reprendre.'),
+    schedule:{at,allowWhileIdle:true}}]})}catch(e){}}
 let saveT=null;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(save,300)}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')save()});
 
@@ -623,7 +666,7 @@ function startFrom(tpl,routineId){
   S.active={id:uid(),name:tpl.name||defaultName(),start:Date.now(),routineId:routineId||null,rest:null,note:'',prevNote:pw&&pw.note||'',
     exercises:(tpl.exercises||[]).map(e=>({uid:uid(),exId:e.exId,ss:e.ss||null,rest:e.rest??S.settings.rest,note:'',
       sets:(e.sets&&e.sets.length?e.sets:[{t:'n'}]).map(s=>({t:s.t||'n',a:'',b:'',done:false,ta:s.a!==''&&s.a!=null&&+s.a?fmt(s.a):'',tb:s.b!==''&&s.b!=null&&+s.b?fmt(s.b):''}))}))};
-  ui.edMode='workout';ui.editorOpen=true;ui.detail=[];ui.picker=null;save();renderAll();wake(true)}
+  ui.edMode='workout';ui.editorOpen=true;ui.detail=[];ui.picker=null;save();renderAll();wake(true);askNotif()}
 function ensureNoActive(fn){if(!S.active)return fn();
   openDlg({title:'Séance déjà en cours',html:`<p class="dtext">« ${esc(S.active.name)} » est toujours ouverte.</p>`,buttons:[{label:'Reprendre la séance',kind:'primary',fn:()=>ACTS.resume()},{label:'Abandonner et démarrer',kind:'danger',fn:()=>{S.active=null;fn()}},{label:'Annuler',kind:'soft'}]})}
 
@@ -777,8 +820,12 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 /* ================= Dialogues ================= */
 function openSheet(title,items){MODAL={kind:'sheet',title,items};renderDialog()}
-function openDlg(o){MODAL={kind:'dlg',...o};renderDialog();setTimeout(()=>{const f=$('#dlg [autofocus]');if(f)f.focus()},60)}
-function closeDlg(){MODAL=null;renderDialog()}
+let dlgFrom=null;
+function openDlg(o){if(!MODAL)dlgFrom=document.activeElement;MODAL={kind:'dlg',...o};renderDialog();
+  setTimeout(()=>{const f=$('#dlg [autofocus]')||$('#dlg .btn-primary')||$('#dlg button');if(f)f.focus()},60)}
+/* le focus revient au bouton d'origine, sinon la navigation au clavier repart du haut de la page */
+function closeDlg(){MODAL=null;renderDialog();const f=dlgFrom;dlgFrom=null;
+  try{if(f&&f.isConnected&&f.focus)f.focus()}catch(e){}}
 function confirmDlg(title,text,ok,fn){openDlg({title,html:`<p class="dtext">${esc(text)}</p>`,buttons:[{label:ok,kind:'danger',fn},{label:'Annuler',kind:'soft'}]})}
 function renderDialog(){const el=$('#dlg');if(!MODAL){el.hidden=true;el.innerHTML='';return}el.hidden=false;const m=MODAL;
   const b=m.kind==='sheet'?m.items.map((it,i)=>`<button class="sh-item ${it.danger?'danger':''}" data-act="modal:${i}">${esc(it.label)}</button>`).join('')+`<button class="sh-item cancel" data-act="modal-close">Annuler</button>`
@@ -1716,5 +1763,7 @@ if(S.active){ui.edMode='workout';ui.editorOpen=true}
 applyTheme();renderAll();save();
 setTimeout(()=>maybeInstallPrompt(),1200);
 if(MEDIA_MODE==='packs'){new MutationObserver(hydrate).observe(document.body,{childList:true,subtree:true});hydrate()}
-setTimeout(()=>{if(!location.hash&&onbShouldShow())onbStart()},250);setTimeout(checkShareLink,300);setTimeout(checkFriendLink,320);setTimeout(checkMonthReport,1200);setTimeout(()=>checkBadges(true),1500);setTimeout(bkDaily,4000);setTimeout(bkOfferEmpty,2500);
+setTimeout(()=>{if(!location.hash&&onbShouldShow())onbStart()},250);setTimeout(checkShareLink,300);setTimeout(checkFriendLink,320);setTimeout(checkMonthReport,1200);setTimeout(()=>checkBadges(true),1500);setTimeout(bkDaily,4000);setTimeout(bkOfferEmpty,2500);setTimeout(activeStale,2800);setTimeout(storageCheck,5000);
+/* l'appli installée n'est pas rechargée entre deux ouvertures : on revérifie au retour au premier plan */
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(()=>{activeStale();storageCheck()},700)});
 if('serviceWorker'in navigator&&!NATIVE&&document.querySelector('link[rel="manifest"]')){navigator.serviceWorker.register('sw.js').catch(()=>{})}

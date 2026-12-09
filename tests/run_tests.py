@@ -4,7 +4,7 @@
 Lancement : python3 tests/run_tests.py   (il faut : pip install playwright && python -m playwright install chromium)
 Ils tournent aussi tout seuls sur GitHub à chaque modification (.github/workflows/tests.yml).
 Le site est servi en local ; Google/Firebase est simulé (aucun appel réseau réel)."""
-import json, os, socket, subprocess, sys, time, pathlib
+import json, datetime, os, socket, subprocess, sys, time, pathlib
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -45,11 +45,14 @@ def fulfill(body):
         route.fulfill(body=body, content_type='text/javascript', headers={'Access-Control-Allow-Origin': '*'})
     return h
 
+# le bilan mensuel s'ouvre tout seul quand le mois precedent a des seances : on le neutralise
+# en declarant le bilan du mois courant deja vu, sinon il intercepte les clics des tests.
+MONTH = datetime.date.today().strftime("%Y-%m")
 NOW = int(time.time() * 1000); D = 864e5
 def W(i, days, exs, h=1.0):
     st = int(NOW - days * D); return {"id": f"w{i}", "name": f"Séance {i}", "start": st, "end": int(st + h * 36e5), "exercises": exs, "prs": []}
 S_ = lambda id, a, b, n=3, rir=None: {"exId": id, "sets": [dict({"t": "n", "a": a, "b": b, "done": True}, **({"rir": rir} if rir is not None else {}))] * n}
-OLD_SAVE = {"v": 1, "settings": {"theme": "dark", "rest": 120, "onboarded": 1, "lastReport": "2099-01", "repLo": 8, "repHi": 12, "suggest": True},
+OLD_SAVE = {"v": 1, "settings": {"theme": "dark", "rest": 120, "onboarded": 1, "lastReport": MONTH, "repLo": 8, "repHi": 12, "suggest": True},
   "custom": [{"id": "perso1", "name": "Mon exo perso", "muscle": "Dos", "equip": "Machine", "type": "w"}],
   "routines": [{"id": "r1", "name": "Push", "exercises": [{"exId": "developpe-couche-barre", "rest": 120, "sets": [{"t": "n", "a": "", "b": "8"}]}, {"exId": "pompe", "rest": 60, "sets": [{"t": "n", "a": "", "b": "15"}]}]}],
   "history": [W(1, 2, [S_("developpe-couche-barre", 80, 12), S_("pompe", 0, 15), S_("perso1", 40, 10)]), W(2, 5, [S_("squat-barre-haute", 100, 5, rir=0)]), W(3, 9, [S_("developpe-couche-barre", 77.5, 10)])],
@@ -143,6 +146,20 @@ with sync_playwright() as p:
     db = json.loads(pg.evaluate("localStorage.getItem('mock-db')") or '{}')
     check('suppression du compte : plus rien en ligne', not any('TESTUSER' in k for k in db) and pg.evaluate("S.history.length") == 3, str(list(db)[:4]))
 
+    print('Séance laissée ouverte')
+    pg = page(OLD_SAVE)
+    pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;staleShown=0;activeStale()"); pg.wait_for_timeout(300)
+    check('séance récente : pas de rappel intempestif', pg.evaluate("MODAL") is None, str(pg.evaluate("MODAL&&MODAL.title")))
+    pg.evaluate("S.active.exercises[0].sets[0].done=true;S.active.last=Date.now()-4*36e5;staleShown=0;activeStale()"); pg.wait_for_timeout(300)
+    check('séance oubliée : rappel à la réouverture', pg.evaluate("MODAL&&MODAL.title") == 'Séance encore ouverte', str(pg.evaluate("MODAL&&MODAL.title")))
+    pg.evaluate("MODAL.buttons.find(b=>b.label==='La terminer').fn()"); pg.wait_for_timeout(300)
+    pg.evaluate("MODAL.buttons.find(b=>b.label==='Terminer').fn()"); pg.wait_for_timeout(500)
+    check('séance oubliée : terminée et enregistrée', pg.evaluate("S.history.length") == 4 and pg.evaluate("S.active") is None, str(pg.evaluate("S.history.length")))
+    pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;S.active.last=Date.now()-4*36e5;staleShown=0;activeStale()"); pg.wait_for_timeout(300)
+    pg.evaluate("MODAL.buttons.find(b=>b.label==='La supprimer').fn()"); pg.wait_for_timeout(300)
+    check('séance oubliée : supprimée sans rien enregistrer', pg.evaluate("S.active") is None and pg.evaluate("S.history.length") == 4)
+    pg.context.close()
+
     print('Appli Android (simulée)')
     NAT = '''window.__calls=[];const rec=n=>new Proxy({},{get:(t,k)=>k==='addListener'?((ev,cb)=>{(window.__l=window.__l||{})[n+'.'+ev]=cb;return Promise.resolve({remove(){}})}):(...a)=>{window.__calls.push([n+'.'+String(k),a[0]]);return Promise.resolve(k==='checkPermissions'?{display:'granted'}:k==='restGet'?{end:0,total:0}:k==='getLaunchUrl'?{}:{})}});
       window.Capacitor={isNativePlatform:()=>true,Plugins:{Fonte:rec('Fonte'),LocalNotifications:rec('LN'),InAppReview:rec('Review'),FirebaseCrashlytics:rec('Crash'),App:rec('App'),Filesystem:rec('FS'),Share:rec('Share')}};'''
@@ -163,6 +180,12 @@ with sync_playwright() as p:
     pa.evaluate("window.__l['Fonte.rest']({action:'skip'})")
     check('Android : bouton Passer de la notification', pa.evaluate("S.active.rest") is None)
     pa.evaluate("vib('pr')"); check('Android : vibreur natif', ['Fonte.haptic', {'type': 'pr'}] in pa.evaluate("window.__calls"))
+    sched7 = lambda: pa.evaluate("window.__calls.filter(c=>c[0]==='LN.schedule').flatMap(c=>c[1].notifications).filter(n=>n.id===7).length")
+    pa.wait_for_timeout(1500)
+    op = pa.evaluate("(window.__calls.filter(c=>c[0]==='LN.schedule').flatMap(c=>c[1].notifications).filter(n=>n.id===7).pop())||null")
+    check('Android : notification programmée pour la séance ouverte', bool(op) and op['channelId'] == 'seance', str(op))
+    n7 = sched7(); pa.evaluate("discardWorkout()"); pa.wait_for_timeout(1500)
+    check('Android : notification annulée quand la séance est close', sched7() == n7 and 'LN.cancel' in calls())
     pa.evaluate("S.history=S.history.concat(S.history,S.history);S.settings.reviewAsked=0;finishWorkout&&0"); 
     pa.evaluate("MODAL=null;askReview()"); pa.wait_for_timeout(200)
     check('Android : demande d\'avis après 5 séances (une seule fois)', calls().count('Review.requestReview') == 1 and pa.evaluate("!!S.settings.reviewAsked"))
