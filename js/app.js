@@ -65,7 +65,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='4.4';
+const APP_VERSION='4.5';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -468,7 +468,9 @@ let lastTab=null;
 function renderMain(){if(ui.tab==='reglages'&&!NATIVE&&!FB&&!fbReady)setTimeout(()=>fbLoad().catch(()=>{}),0);
   const m=$('#main');const st=lastTab===ui.tab?m.scrollTop:0;
   m.innerHTML=ui.tab==='seance'?seanceView():ui.tab==='historique'?histView():ui.tab==='exercices'?exView():setView();
-  m.scrollTop=st;lastTab=ui.tab;
+  m.scrollTop=st;
+  if(lastTab!==ui.tab){m.classList.remove('tabin');void m.offsetWidth;m.classList.add('tabin')}
+  lastTab=ui.tab;
   const tabs=[['seance','dumbbell','Séance'],['historique','clock','Historique'],['exercices','list','Exercices'],['reglages','sliders','Réglages']];
   $('#tabbar').innerHTML=tabs.map(([k,i,l])=>`<button class="tab ${ui.tab===k?'on':''}" data-act="tab:${k}" aria-current="${ui.tab===k?'page':'false'}">${icon(i)}<span>${l}</span></button>`).join('');
   renderResume()}
@@ -484,11 +486,11 @@ function seanceView(){
   const R=S.routines;
   return`<div class="wrap">
   <header class="vh"><div><p class="eyebrow">${esc(cap(fmtDay(Date.now())))}</p><h1>Séance</h1></div></header>
-  <div class="today-line">
+  ${S.history.length?`<div class="today-line">
     <div class="mini"><span class="k">Cette semaine</span><span class="v">${S.settings.weekGoal?`${thisWeek.length} / ${S.settings.weekGoal} séances`:`${thisWeek.length} séance${thisWeek.length>1?'s':''}`}</span>${S.settings.weekGoal?`<span class="wkbar" aria-hidden="true">${Array.from({length:S.settings.weekGoal},(_,i)=>`<i class="${i<thisWeek.length?'on':''}"></i>`).join('')}</span>`:''}</div>
     <div class="mini"><span class="k">Volume semaine</span><span class="v">${fmtVol(thisWeek.reduce((a,w)=>a+wVolume(w),0))}</span></div>
-  </div>
-  ${backupDue()?`<div class="bkp"><p><b>Sauvegarde tes données</b>${S.settings.lastExport?`Dernier export il y a ${Math.floor((Date.now()-S.settings.lastExport)/864e5)} jours.`:'Tu n\'as encore jamais exporté.'} Tout est stocké sur ce téléphone.</p><div class="btnrow"><button class="btn btn-primary sm" data-act="export">Exporter</button><button class="btn btn-soft sm" data-act="bkp-later">Plus tard</button></div></div>`:''}
+  </div>`:`<div class="hello"><b>Première séance</b><span>Démarre une séance vide et ajoute tes exercices au fur et à mesure, ou crée une routine pour les retrouver d'un seul coup la prochaine fois.</span></div>`}
+  ${backupDue()?`<div class="bkp"><p><b>Sauvegarde tes données</b>${S.settings.lastExport?`Dernier export il y a ${Math.floor((Date.now()-S.settings.lastExport)/864e5)} jours.`:'Tu n\'as encore jamais exporté.'} Tout est stocké sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="export">Exporter</button><button class="btn btn-soft sm" data-act="bkp-later">Plus tard</button></div></div>`:''}
   ${S.active?'':`<button class="btn btn-primary block lg" data-act="start-empty">${icon('plus')}Démarrer une séance vide</button>`}
   ${S.active?`<button class="btn btn-primary block lg" data-act="resume">${icon('play')}Reprendre la séance en cours</button>`:''}
   ${planCardHTML()||nextHTML()}
@@ -617,7 +619,7 @@ function editorHTML(T){const W=ui.edMode==='workout';
     ${W?`<textarea class="ex-note wnote" data-f="wnote" rows="1" placeholder="Note de séance : forme, sommeil, douleur…">${esc(T.note||'')}</textarea>`:''}
     ${stats}
     ${T.exercises.length?(()=>{const L=ssLetters(T.exercises);return T.exercises.map(E=>exCardHTML(E,W,L)).join('')})():`<div class="empty">${platesHTML()}<b>${W?'Séance vide':'Routine vide'}</b>Ajoute tes exercices depuis l'annuaire.</div>`}
-    <button class="btn btn-primary block" data-act="ed-add-ex">${icon('plus')}Ajouter des exercices</button>
+    <button class="btn btn-soft block" data-act="ed-add-ex">${icon('plus')}Ajouter des exercices</button>
     ${W?`<button class="btn-ghost block danger" data-act="ed-cancel">Abandonner la séance</button>`:''}
   </div></div>`}
 function ph(E,i){const s=E.sets[i];if(s.t==='w'&&(s.ta||s.tb))return{a:s.ta||'',b:s.tb||''};const g=suggestFor(E,i);
@@ -655,7 +657,15 @@ function toggleDone(u,i){const E=findE(u);if(!E)return;const s=E.sets[i];const X
   const T=edTarget();const grp=E.ss?T.exercises.filter(x=>x.ss===E.ss):[];
   if(grp.length>1&&grp[grp.length-1]!==E){/* superset : enchaîner sans repos */}
   else startRest(+E.rest||0);
-  save();renderEditor();renderResume()}
+  save();renderEditor();renderResume();setTimeout(()=>pulseRow(`${u}-${i}`,'ok-pop'),0)}
+/* un geste validé doit se voir : la ligne clignote une fois, sans bloquer la suite */
+function pulseRow(key,cls){const row=document.querySelector(`[data-row="${key}"]`);
+  if(!row)return;row.classList.remove(cls);void row.offsetWidth;row.classList.add(cls);
+  setTimeout(()=>row.classList.remove(cls),1600)}
+/* après le repos, on montre où reprendre plutôt que de laisser chercher */
+function pulseNext(){const T=typeof edTarget==='function'&&edTarget();if(!T||!T.exercises)return;
+  for(const E of T.exercises){const i=E.sets.findIndex(s=>!s.done);
+    if(i>=0)return pulseRow(`${E.uid}-${i}`,'next-up')}}
 function newEx(id){const W=ui.edMode==='workout';const prev=W?prevSets(id):[];
   const base=prev.length?prev.map(p=>({t:p.t||'n'})):[{t:'n'},{t:'n'},{t:'n'}];
   return{uid:uid(),exId:id,rest:S.settings.rest,note:'',sets:base.map(b=>W?{t:b.t,a:'',b:'',done:false,ta:'',tb:''}:{t:b.t,a:'',b:''})}}
@@ -810,7 +820,7 @@ function beep(){if(!S.settings.sound||!actx)return;try{const t0=actx.currentTime
 function tick(){if(!S.active)return;
   const t=fmtDur(Date.now()-S.active.start);document.querySelectorAll('[data-elapsed]').forEach(e=>{if(e.textContent!==t)e.textContent=t});
   const r=S.active.rest;if(!r)return;const left=r.end-Date.now();
-  if(left<=0){S.active.rest=null;save();beep();vib('end');restSync();renderRestBar();renderResume();flash('Repos terminé, série suivante !');return}
+  if(left<=0){S.active.rest=null;save();beep();vib('end');restSync();renderRestBar();renderResume();flash('Repos terminé, série suivante !');setTimeout(pulseNext,80);return}
   const txt=fmtDur(left+999);document.querySelectorAll('[data-restleft]').forEach(e=>{if(e.textContent!==txt)e.textContent=txt});
   document.querySelectorAll('[data-restfill]').forEach(e=>e.style.transform=`scaleX(${Math.max(0,Math.min(1,left/(r.total*1000)))})`)}
 setInterval(tick,250);

@@ -146,6 +146,14 @@ with sync_playwright() as p:
     db = json.loads(pg.evaluate("localStorage.getItem('mock-db')") or '{}')
     check('suppression du compte : plus rien en ligne', not any('TESTUSER' in k for k in db) and pg.evaluate("S.history.length") == 3, str(list(db)[:4]))
 
+    print('Accueil d\'un nouvel utilisateur')
+    vide = dict(json.loads(json.dumps(OLD_SAVE))); vide['history']=[]; vide['routines']=[]; vide['active']=None
+    pv = page(vide)
+    check('accueil vide : une phrase utile et aucune rangee de zeros',
+          'Première séance' in pv.content() and 'today-line' not in pv.content())
+    check('accueil vide : pas de rappel de sauvegarde sans donnees', 'Sauvegarde tes données' not in pv.content())
+    pv.context.close()
+
     print('Séance laissée ouverte')
     pg = page(OLD_SAVE)
     pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;staleShown=0;activeStale()"); pg.wait_for_timeout(300)
