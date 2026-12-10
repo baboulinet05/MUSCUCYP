@@ -6,7 +6,7 @@
 /* Layout: app shell — scrolling view + bottom tab bar; séance, sélecteur d'exercices et fiches en feuilles plein écran. Plaques de compétition comme repères de couleur. */
 :root{
   --bg:#F1F3F5; --surface:#FFFFFF; --raised:#E8EBEE; --fg:#14171A; --muted:#5F6871; --line:#D9DEE3;
-  --accent:#C62F2A; --accent-ink:#FFFFFF; --accent-soft:#F7E2E0; --warn:#8A5A08; --warn-soft:#FDF2DE; --warn-line:#F0DCAE; --warn-ink:#FFFFFF;
+  --accent:#C62F2A; --accent-ink:#FFFFFF; --accent-soft:#F7E2E0; --warn:#8A5A08; --warn-soft:#FDF2DE; --warn-line:#F0DCAE; --warn-ink:#FFFFFF; --thumb:#F2F4F7; --thumb-line:rgba(0,0,0,.10);
   --done:#E1F2E6; --done-ink:#1E7543; --warm:#A67600; --drop:#2A60C4; --fail:#C62F2A;
   --bar:#CDD3D9; --scrim:rgba(14,17,20,.45); --shadow:0 1px 2px rgba(20,24,28,.05),0 8px 24px rgba(20,24,28,.06);
   --f-display:"Barlow Condensed","Arial Narrow","Roboto Condensed",system-ui,sans-serif;
@@ -14,12 +14,12 @@
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0E1012; --surface:#171A1E; --raised:#22262B; --fg:#ECEEF0; --muted:#8F98A1; --line:#2A2F35;
-  --accent:#EE4B3F; --accent-ink:#FFFFFF; --accent-soft:#3A1D1B; --warn:#E8A33D; --warn-soft:#2E2316; --warn-line:#4A3A1E; --warn-ink:#1A1206;
+  --accent:#EE4B3F; --accent-ink:#FFFFFF; --accent-soft:#3A1D1B; --warn:#E8A33D; --warn-soft:#2E2316; --warn-line:#4A3A1E; --warn-ink:#1A1206; --thumb:#E9ECF0; --thumb-line:rgba(255,255,255,.10);
   --done:#14281C; --done-ink:#55C985; --warm:#E5AE22; --drop:#6A97F2; --fail:#EE4B3F;
   --bar:#353B42; --scrim:rgba(0,0,0,.62); --shadow:none; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0E1012; --surface:#171A1E; --raised:#22262B; --fg:#ECEEF0; --muted:#8F98A1; --line:#2A2F35;
-  --accent:#EE4B3F; --accent-ink:#FFFFFF; --accent-soft:#3A1D1B; --warn:#E8A33D; --warn-soft:#2E2316; --warn-line:#4A3A1E; --warn-ink:#1A1206;
+  --accent:#EE4B3F; --accent-ink:#FFFFFF; --accent-soft:#3A1D1B; --warn:#E8A33D; --warn-soft:#2E2316; --warn-line:#4A3A1E; --warn-ink:#1A1206; --thumb:#E9ECF0; --thumb-line:rgba(255,255,255,.10);
   --done:#14281C; --done-ink:#55C985; --warm:#E5AE22; --drop:#6A97F2; --fail:#EE4B3F;
   --bar:#353B42; --scrim:rgba(0,0,0,.62); --shadow:none; color-scheme:dark}
 
@@ -114,7 +114,8 @@ h3{margin:0;font:700 20px/1.15 var(--f-display);letter-spacing:.01em}
 .xi > svg.i{color:var(--muted)}
 .xi-main{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left}
 .av{position:relative;overflow:hidden}
-.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff}
+.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--thumb)}
+.av::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--thumb-line);pointer-events:none;z-index:1}
 .media-wrap{margin:0;display:flex;flex-direction:column;gap:4px}
 .media{position:relative;border-radius:16px;overflow:hidden;background:var(--raised);aspect-ratio:3/2;width:100%;max-width:100%}
 .media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff}
@@ -433,3 +434,15 @@ h3{margin:0;font:700 20px/1.15 var(--f-display);letter-spacing:.01em}
 .lb-crit{margin-top:-2px}.lb-crit .chip{font-size:13px;padding:6px 12px;min-height:0}
 .media.oe,.media.oe img{object-fit:contain;background:#16181B}.media.oe{aspect-ratio:4/3}.media.oe.split{background:none}.media.split.oe img{aspect-ratio:3/4;object-fit:cover}.av img[src*="media/oei"]{background:#16181B}
 .credits summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}.credits a{color:var(--accent)}
+
+/* Retours visuels : une série validée doit se voir, et après le repos on montre où reprendre. */
+@keyframes okpop{from{box-shadow:inset 0 0 0 2px var(--accent)}to{box-shadow:inset 0 0 0 2px transparent}}
+.srow.ok-pop{animation:okpop .55s ease-out;border-radius:10px}
+@keyframes nextup{0%,100%{box-shadow:inset 0 0 0 2px transparent}35%,65%{box-shadow:inset 0 0 0 2px var(--accent)}}
+.srow.next-up{animation:nextup 1.5s ease-in-out;border-radius:10px}
+@keyframes tabin{from{opacity:0;transform:translateY(7px)}}
+#main.tabin{animation:tabin .2s ease-out}
+/* Accueil d'un nouvel utilisateur : une phrase utile plutôt qu'une rangée de zéros. */
+.hello{background:var(--raised);border-radius:16px;padding:14px 16px;margin:2px 0 14px}
+.hello b{display:block;font:700 18px var(--f-display);text-transform:uppercase;letter-spacing:.02em;margin-bottom:4px}
+.hello span{color:var(--muted);font-size:14px;line-height:1.5}
