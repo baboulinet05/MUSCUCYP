@@ -154,6 +154,25 @@ with sync_playwright() as p:
     check('accueil vide : pas de rappel de sauvegarde sans donnees', 'Sauvegarde tes données' not in pv.content())
     pv.context.close()
 
+    print('Fusion de deux sauvegardes')
+    pf = page(OLD_SAVE)
+    autre = json.loads(json.dumps(OLD_SAVE))
+    autre['history'] = [dict(autre['history'][0], id='autre1', start=NOW-20*D),
+                        dict(autre['history'][0], id='w1')]
+    autre['routines'] = [{'id':'rX','name':'Pull','exercises':[]}]
+    autre['fav'] = ['pompe']
+    n0 = pf.evaluate("S.history.length")
+    pf.evaluate("closeDlg();applyImport(%s)" % json.dumps(json.dumps(autre))); pf.wait_for_timeout(300)
+    pf.evaluate("MODAL.buttons.find(b=>b.label==='Fusionner').fn()"); pf.wait_for_timeout(600)
+    check('fusion : la seance absente est ajoutee', pf.evaluate("S.history.length") == n0+1, str(pf.evaluate("S.history.length")))
+    check('fusion : pas de doublon sur un meme identifiant',
+          pf.evaluate("S.history.filter(w=>w.id==='w1').length") == 1)
+    check('fusion : historique reste du plus recent au plus ancien',
+          pf.evaluate("S.history.every((w,i,a)=>!i||a[i-1].start>=w.start)"))
+    check('fusion : routine et favori ajoutes',
+          pf.evaluate("!!S.routines.find(r=>r.id==='rX')") and pf.evaluate("S.fav.includes('pompe')"))
+    pf.context.close()
+
     print('Séance laissée ouverte')
     pg = page(OLD_SAVE)
     pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;staleShown=0;activeStale()"); pg.wait_for_timeout(300)

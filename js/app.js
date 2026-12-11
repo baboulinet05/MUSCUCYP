@@ -65,7 +65,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='4.7';
+const APP_VERSION='4.8';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -870,7 +870,42 @@ function copyText(txt){try{navigator.clipboard.writeText(txt).then(()=>{flash('C
 async function download(txt){const name=`carnet-fonte-${new Date().toISOString().slice(0,10)}.json`;try{const f=new File([txt],name,{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});markExport();return}}catch(e){if(e&&e.name==='AbortError')return}markExport();try{const b=new Blob([txt],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`carnet-fonte-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}catch(e){flash('Téléchargement impossible ici : utilise Copier')}}
 function applyImport(txt){let d;try{d=JSON.parse(txt)}catch(e){return flash('Ce texte n\'est pas une sauvegarde valide')}
   if(!d||!Array.isArray(d.history)||!Array.isArray(d.routines))return flash('Sauvegarde non reconnue');
-  confirmDlg('Remplacer tes données ?',`La sauvegarde contient ${d.history.length} séance(s) et ${d.routines.length} routine(s). Tes données actuelles seront remplacées.`,'Importer',async()=>{await bkSave('import');S={...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}};rebuildIndex();save();ui.editorOpen=false;ui.picker=null;ui.detail=[];renderAll();flash('Sauvegarde importée')})}
+  const n=`${d.history.length} séance(s) et ${d.routines.length} routine(s)`;
+  openDlg({title:'Importer cette sauvegarde',
+    html:`<p class="dtext">Elle contient ${n}.</p>
+      <p class="dtext"><b>Fusionner</b> ajoute ce qui manque et ne supprime rien : c'est le bon choix quand tu as utilisé deux appareils chacun de son côté.</p>
+      <p class="dtext"><b>Remplacer</b> efface tes données actuelles au profit de celles-ci.</p>`,
+    buttons:[
+      {label:'Fusionner',kind:'primary',fn:async()=>{await bkSave('fusion');mergeImport(d)}},
+      {label:'Remplacer',kind:'danger',fn:async()=>{await bkSave('import');S={...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}};rebuildIndex();save();ui.tab='historique';renderAll();flash('Sauvegarde importée')}},
+      {label:'Annuler',kind:'soft'}]})}
+
+/* Fusion de deux sauvegardes. Rien n'est jamais supprimé : on ajoute ce qui manque,
+   et en cas de conflit d'identifiant on garde la version déjà présente sur l'appareil.
+   Sans ça, travailler sur le téléphone puis sur le web fait perdre un des deux côtés. */
+function mergeImport(d){
+  const cle=(a,k)=>new Map((a||[]).filter(x=>x&&x[k]!=null).map(x=>[x[k],x]));
+  const ajout=(loc,inc,k)=>{const m=cle(loc,k);let n=0;
+    for(const x of (inc||[])) if(x&&x[k]!=null&&!m.has(x[k])){m.set(x[k],x);n++}
+    return[[...m.values()],n]};
+  let add={};
+  [S.history,add.h]=ajout(S.history,d.history,'id');
+  S.history.sort((a,b)=>b.start-a.start);
+  [S.routines,add.r]=ajout(S.routines,d.routines,'id');
+  [S.custom,add.c]=ajout(S.custom,d.custom,'id');
+  [S.body,add.b]=ajout(S.body,d.body,'id');
+  [S.measures,add.m]=ajout(S.measures,d.measures,'id');
+  const f=new Set([...(S.fav||[]),...(d.fav||[])]);S.fav=[...f];
+  S.badges=[...new Set([...(S.badges||[]),...(d.badges||[])])];
+  for(const o of ['goals','plan','vids'])
+    S[o]={...(d[o]||{}),...(S[o]||{})};   // en cas de conflit, l'appareil courant gagne
+  rebuildIndex();save();ui.tab='historique';renderAll();
+  const bouts=[[add.h,'séance'],[add.r,'routine'],[add.c,'exercice perso'],[add.b,'pesée'],[add.m,'mesure']]
+    .filter(([n])=>n>0).map(([n,l])=>`${n} ${l}${n>1?'s':''}`);
+  openDlg({title:'Fusion terminée',
+    html:`<p class="dtext">${bouts.length?'Ajouté : '+bouts.join(', ')+'.':'Rien de nouveau : cette sauvegarde était déjà entièrement présente.'}</p>
+      <p class="dtext">Tes données d'avant la fusion ont été mises de côté : tu peux y revenir par « Restaurer une copie locale ».</p>`,
+    buttons:[{label:'Parfait',kind:'primary'}]})}
 
 /* ================= Actions ================= */
 const ACTS={
