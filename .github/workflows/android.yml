@@ -81,6 +81,16 @@ jobs:
           path: |
             mobile/android/app/build/outputs/bundle/release/app-release.aab
             mobile/android/app/build/outputs/apk/release/app-release.apk
+      - name: Envoyer le bundle à Google Play
+        # Dépose le .aab dans la bibliothèque de la Play Console pour éviter le
+        # téléchargement puis l'import à la main. Rien n'est distribué : la mise en
+        # production reste un clic volontaire. Sans le secret, l'étape se contente
+        # d'un avertissement et le .aab reste dans les artefacts.
+        if: github.ref == 'refs/heads/main' && steps.secrets.outputs.signed == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node tools/play-upload.js mobile/android/app/build/outputs/bundle/release/app-release.aab
+
       - name: Nettoyer la clé
         if: always()
         working-directory: mobile/android

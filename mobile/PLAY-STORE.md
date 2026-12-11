@@ -5,7 +5,7 @@ quand tu modifies `index.html`, tu recopies et tu recompiles (voir « Mettre à 
 
 ## Ce qui est déjà prêt
 
-- Le projet Android : identifiant `fr.carnetdefonte.app`, cible Android 16 (API 36), version 4.5.
+- Le projet Android : identifiant `fr.carnetdefonte.app`, cible Android 16 (API 36), version 4.6.
 - L'icône, l'écran de démarrage et l'icône de notification.
 - La notification de fin de repos quand l'écran est verrouillé, le bouton retour d'Android, l'export de
   sauvegarde par le menu Partager.
@@ -187,3 +187,30 @@ Le plus simple : se connecter avec le même compte Google sur les deux. Sinon :
 
 Il faut Java 21 (Temurin, dans `%LOCALAPPDATA%\Programs\jdk-21…`) et le SDK Android (installé avec
 Android Studio).
+
+## Envoi automatique du bundle à Google Play
+
+Depuis la 4.6, chaque compilation sur `main` dépose le `.aab` dans la bibliothèque de la
+Play Console. Plus besoin de télécharger l'artefact puis de l'importer à la main : la version
+apparaît directement dans **Ajouter depuis la bibliothèque**. Rien n'est distribué
+automatiquement, la mise en production reste un geste volontaire.
+
+Mise en place, une seule fois :
+
+1. **Google Cloud Console** → projet lié à la Play Console → **IAM et administration** →
+   **Comptes de service** → **Créer un compte de service**. Un nom suffit, aucun rôle à donner
+   à cette étape.
+2. Sur ce compte : onglet **Clés** → **Ajouter une clé** → **Créer une clé** → **JSON**.
+   Le fichier se télécharge. Il ne sera pas téléchargeable une seconde fois.
+3. **Play Console** → **Utilisateurs et autorisations** → **Inviter un utilisateur** →
+   l'adresse du compte de service (`…@….iam.gserviceaccount.com`) → dans les autorisations
+   de l'application, cocher **Gérer les versions de production, de test et de préinscription**.
+4. **GitHub** → dépôt → **Settings** → **Secrets and variables** → **Actions** →
+   **New repository secret** : nom `PLAY_SERVICE_ACCOUNT_JSON`, valeur le contenu entier du
+   fichier JSON.
+
+Pour que les testeurs reçoivent aussi chaque version sans rien faire, définir en plus la
+variable `PLAY_TRACK` à `internal` dans le même écran, onglet **Variables**.
+
+Sans le secret, l'étape affiche un avertissement et ne bloque rien : le `.aab` reste
+téléchargeable dans les artefacts de la compilation.
