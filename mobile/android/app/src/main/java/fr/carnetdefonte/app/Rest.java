@@ -56,6 +56,20 @@ final class Rest {
         return PendingIntent.getActivity(c, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    /** Android ignore sans rien dire une notification quand la permission est refusée :
+     *  on le vérifie pour que l'appli puisse en informer l'utilisateur. */
+    static boolean allowed(Context c) {
+        try { return NotificationManagerCompat.from(c).areNotificationsEnabled(); }
+        catch (Exception e) { return true; }
+    }
+
+    /** Vrai si le système accepte de réveiller l'appareil à l'heure dite. */
+    static boolean exact(Context c) {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        try { return am == null || am.canScheduleExactAlarms(); } catch (Exception e) { return false; }
+    }
+
     static void start(Context c, long end, int total, String title, String body) {
         long now = System.currentTimeMillis();
         if (end <= now + 500) { stop(c); return; }
@@ -65,7 +79,7 @@ final class Rest {
         try { nm.cancel(ID_END); } catch (Exception ignored) { }
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_TIMER)
             .setSmallIcon(R.drawable.ic_stat_fonte)
-            .setColor(0xFFEE4B3F)
+            .setColor(androidx.core.content.ContextCompat.getColor(c, R.color.fonte_accent))
             .setContentTitle(title)
             .setContentText(body == null || body.isEmpty() ? "Repos en cours" : body)
             .setWhen(end)
@@ -112,7 +126,7 @@ final class Rest {
         if (FontePlugin.foreground && FontePlugin.instance != null) return; // l'appli est ouverte : elle sonne elle-même
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_END)
             .setSmallIcon(R.drawable.ic_stat_fonte)
-            .setColor(0xFFEE4B3F)
+            .setColor(androidx.core.content.ContextCompat.getColor(c, R.color.fonte_accent))
             .setContentTitle("Repos terminé")
             .setContentText(body == null || body.isEmpty() ? "À la série suivante !" : body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

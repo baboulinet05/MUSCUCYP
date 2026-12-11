@@ -5,7 +5,7 @@
     android:targetCellWidth="3"
     android:targetCellHeight="1"
     android:resizeMode="horizontal|vertical"
-    android:updatePeriodMillis="0"
+    android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_fonte"
     android:previewLayout="@layout/widget_fonte"
     android:description="@string/widget_desc"

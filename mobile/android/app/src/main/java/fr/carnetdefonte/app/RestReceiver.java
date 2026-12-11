@@ -20,7 +20,12 @@ public class RestReceiver extends BroadcastReceiver {
             Rest.stop(c);
             FontePlugin.emit("skip", 0, 0);
         } else if (Rest.A_END.equals(a)) {
-            if (p.getLong("end", 0) == 0) return;
+            long end = p.getLong("end", 0);
+            if (end == 0) return;
+            // Un « +30 s » touché dans la dernière seconde réarme le minuteur alors que
+            // l'alarme d'origine est déjà partie : sans ce test, elle annoncerait la fin
+            // du repos trente secondes trop tôt.
+            if (end > System.currentTimeMillis() + 1500) return;
             Rest.ended(c);
             FontePlugin.emit("end", 0, 0);
         }

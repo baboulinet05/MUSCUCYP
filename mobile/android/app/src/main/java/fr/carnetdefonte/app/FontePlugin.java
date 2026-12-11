@@ -73,9 +73,20 @@ public class FontePlugin extends Plugin {
             .putString("title", call.getString("title", "Carnet de fonte"))
             .putString("line1", call.getString("line1", ""))
             .putString("line2", call.getString("line2", ""))
+            .putLong("day", System.currentTimeMillis())
             .apply();
         FonteWidget.updateAll(c);
         call.resolve();
+    }
+
+    /** Permet à l'appli de prévenir plutôt que de rester muette quand le système
+     *  refuse les notifications ou les alarmes exactes. */
+    @PluginMethod
+    public void notifState(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("allowed", Rest.allowed(getContext()));
+        r.put("exact", Rest.exact(getContext()));
+        call.resolve(r);
     }
 
     @PluginMethod

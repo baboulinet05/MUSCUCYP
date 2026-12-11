@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Rouge d'accent de l'appli. Une seule définition, pour que les notifications
+         et le widget ne dérivent pas du thème web à la prochaine retouche. -->
+    <color name="fonte_accent">#EE4B3F</color>
+</resources>

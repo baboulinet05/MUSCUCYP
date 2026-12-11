@@ -65,7 +65,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='4.6';
+const APP_VERSION='4.7';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -76,7 +76,18 @@ async function nativeExport(txt){const name=`carnet-fonte-${new Date().toISOStri
 let notifAsked=false;
 async function askNotif(){if(!NATIVE||notifAsked||!CP.LocalNotifications)return;notifAsked=true;const LN=CP.LocalNotifications;
   try{await LN.createChannel({id:'repos',name:'Fin du repos',description:'Prévient quand le temps de repos est écoulé',importance:5,vibration:true,visibility:1})}catch(e){}
-  try{const p=await LN.checkPermissions();if(p.display!=='granted')await LN.requestPermissions()}catch(e){}}
+  try{const p=await LN.checkPermissions();if(p.display!=='granted')await LN.requestPermissions()}catch(e){}
+  notifWarn()}
+/* Android ignore une notification refusée sans rien dire : le minuteur de repos et le rappel
+   de séance deviennent muets sans que personne comprenne pourquoi. On le signale une fois. */
+async function notifWarn(){const F=FONTE();if(!F||S.settings.notifWarned)return;
+  let st;try{st=await F.notifState()}catch(e){return}
+  if(st.allowed&&st.exact)return;
+  S.settings.notifWarned=1;save();
+  const quoi=!st.allowed?'Les notifications sont refusées pour Carnet de fonte : le minuteur de repos ne s\'affichera pas sur l\'écran verrouillé, et tu n\'auras aucun rappel de séance oubliée.'
+    :'Les alarmes exactes sont refusées : la fin du repos pourra sonner avec plusieurs minutes de retard quand l\'écran est éteint.';
+  setTimeout(()=>openDlg({title:'Rappels désactivés',html:`<p class="dtext">${quoi}</p><p class="dtext">Ça se change dans les réglages Android de l'application.</p>`,
+    buttons:[{label:'J\'ai compris',kind:'primary'}]}),900)}
 const FONTE=()=>NATIVE&&CP.Fonte;
 /* avis sur le Play Store : une seule fois, après 5 séances et une séance terminée */
 /* rapports de plantage (Firebase Crashlytics, appli Android seulement) */
