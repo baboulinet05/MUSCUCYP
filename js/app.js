@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='5.5';
+const APP_VERSION='5.6';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1361,7 +1361,10 @@ function fbWanted(){try{return localStorage.getItem('fonte-fb')==='1'}catch(e){r
    charger un module servi par un autre domaine, et un filtrage DNS ou un bloqueur
    suffisait à rendre la connexion Google impossible. Les deux hébergeurs publics
    restent en secours, le temps que lib/firebase soit en place. */
-const FB_SRC=[`./lib/firebase/`,
+/* attention : dans un script classique, import() se résout par rapport au script
+   lui-même (donc /js/), pas par rapport à la page — d'où le chemin absolu calculé. */
+const FB_LOCAL=new URL('lib/firebase/',document.baseURI).href;
+const FB_SRC=[FB_LOCAL,
   `https://www.gstatic.com/firebasejs/${FB_V}/`,
   `https://cdn.jsdelivr.net/npm/firebase@${FB_V}/`];
 async function fbMods(){let der;

@@ -1,7 +1,7 @@
 // Carnet de fonte : cache hors ligne
-const CACHE='fonte-5.5';
+const CACHE='fonte-5.6';
 const MEDIA_CACHE='fonte-media'; // photos et animations : gardées d'une version à l'autre
-const CORE=['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./lib/qrcode.js','./lib/firebase/firebase-app.js','./lib/firebase/firebase-auth.js','./lib/firebase/firebase-firestore.js','./media/logo.svg','./css/app.css?v=5.5','./js/data.js?v=5.5','./js/app.js?v=5.5'];
+const CORE=['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./lib/qrcode.js','./lib/firebase/firebase-app.js','./lib/firebase/firebase-auth.js','./lib/firebase/firebase-firestore.js','./media/logo.svg','./css/app.css?v=5.6','./js/data.js?v=5.6','./js/app.js?v=5.6'];
 // Un seul fichier manquant faisait échouer toute la mise en cache, donc l'appli hors ligne :
 // on les ajoute un par un, et un absent ne condamne plus les autres.
 self.addEventListener('install',e=>{e.waitUntil(

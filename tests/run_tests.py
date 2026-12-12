@@ -67,8 +67,21 @@ with sync_playwright() as p:
         if mock:
             for n, body in MOCK.items():
                 ctx.route(f'https://www.gstatic.com/firebasejs/**/firebase-{n}.js', fulfill(body))
+                # l'appli charge d'abord la copie hébergée avec elle : c'est celle-là qu'il faut simuler
+                ctx.route(f'**/lib/firebase/firebase-{n}.js', fulfill(body))
         pg = ctx.new_page(); pg.on('pageerror', lambda e: ERRS.append(str(e)))
         pg.goto(URL); pg.wait_for_timeout(1200); return pg
+
+    print("SDK Google hébergé avec l'appli")
+    # une appli installée n'arrive pas toujours à charger un module servi par un autre
+    # domaine : si le SDK repart chez gstatic, la connexion Google casse à nouveau.
+    pg = page()
+    dehors = []
+    pg.context.on('request', lambda r: dehors.append(r.url) if ('gstatic.com' in r.url or 'jsdelivr.net' in r.url) else None)
+    ok = pg.evaluate("(async()=>{try{const F=await fbLoad();return !!(F&&F.au&&F.fs)}catch(e){return false}})()")
+    check('le SDK se charge', ok)
+    check("sans sortir du domaine de l'appli", not dehors)
+    pg.context.close()
 
     print('Chargement et données')
     pg = page(OLD_SAVE)
