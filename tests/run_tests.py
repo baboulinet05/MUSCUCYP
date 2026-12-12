@@ -204,6 +204,11 @@ with sync_playwright() as p:
     check('story : deux ouvertures n empilent pas deux calques',
           pr.evaluate("document.querySelectorAll('#story').length") == 1)
     pr.evaluate("(()=>{document.querySelector('.st-x').click()})()"); pr.wait_for_timeout(250)
+    img = pr.evaluate("""(async()=>{const o=HTMLCanvasElement.prototype.toBlob;let w=0,h=0,ok=false;
+      HTMLCanvasElement.prototype.toBlob=function(cb,t){if(this.width===1080&&this.height===1920){w=this.width;h=this.height;ok=true}o.call(this,cb,t)};
+      try{await yearShare(new Date().getFullYear())}catch(e){HTMLCanvasElement.prototype.toBlob=o;return 'ERREUR '+e.message}
+      HTMLCanvasElement.prototype.toBlob=o;return ok?(w+'x'+h):'aucune image'})()""")
+    check('partage : image verticale 1080x1920 produite', img == '1080x1920', str(img))
     check('story : se ferme proprement', pr.evaluate("!document.querySelector('#story') && !document.body.classList.contains('st-on')"))
     pr.context.close()
 

@@ -569,3 +569,4 @@ body.st-on{overflow:hidden}
 .trend.up{color:var(--ok,#55C985)}
 .trend.down{color:var(--muted)}
 .trend b{color:var(--fg)}
+.story.st-pause .st-bars{opacity:.35;transition:opacity .2s}

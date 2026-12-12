@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='5.3';
+const APP_VERSION='5.4';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1741,37 +1741,79 @@ function yearHTML(y){
 async function yearShare(y){
   const Y=yearStats(y);if(!Y.n)return flash('Aucune séance cette année');
   flash('Création de l\'image…');try{await document.fonts.ready}catch(e){}
-  const out=document.createElement('canvas');out.width=1080;out.height=1920;const o=trCtx(out.getContext('2d'));
-  const red=accentHex('d'),fg='#ECEEF0',mu='#8F98A1',D='"Barlow Condensed","Arial Narrow",sans-serif',B='"Figtree",system-ui,sans-serif';
-  const g=o.createRadialGradient(540,120,80,540,400,1500);g.addColorStop(0,'#2A3039');g.addColorStop(.55,'#0E1012');g.addColorStop(1,'#0E1012');
-  o.fillStyle=g;o.fillRect(0,0,1080,1920);
-  o.fillStyle=red;o.font=`800 190px ${D}`;o.fillText(String(y),80,300);
-  o.fillStyle=mu;o.font=`600 34px ${B}`;o.fillText('MA RÉTROSPECTIVE MUSCU',80,370);
-  const h=Math.round(Y.dur/36e5);
-  const lignes=[['SÉANCES',fmtNum(Y.n)],['SOULEVÉ',fmtVol(Y.vol)],['HEURES',String(h)],
-    ['SÉRIES',fmtNum(Y.sets)],['SEMAINES ACTIVES',Y.sem+' / 52'],['RECORDS',fmtNum(Y.prs.length)]];
-  let yy=520;
-  for(const [k,v] of lignes){
-    o.fillStyle='#171A1E';o.beginPath();o.roundRect(80,yy-66,920,140,26);o.fill();
-    o.fillStyle=mu;o.font=`600 30px ${B}`;o.fillText(k,120,yy-12);
-    o.fillStyle=fg;o.font=`700 72px ${D}`;o.textAlign='right';o.fillText(String(v),960,yy+38);o.textAlign='left';
-    yy+=170;
+  const W=1080,H=1920,out=document.createElement('canvas');out.width=W;out.height=H;
+  const o=trCtx(out.getContext('2d'));
+  const red=accentHex('d'),fg='#ECEEF0',mu='#8F98A1',
+    D='"Barlow Condensed","Arial Narrow",sans-serif',B='"Figtree",system-ui,sans-serif';
+  const g=o.createRadialGradient(540,90,80,540,420,1500);
+  g.addColorStop(0,'#2A3039');g.addColorStop(.55,'#0E1012');g.addColorStop(1,'#0E1012');
+  o.fillStyle=g;o.fillRect(0,0,W,H);
+
+  o.fillStyle=red;o.font=`800 168px ${D}`;o.fillText(String(y),80,272);
+  o.fillStyle=mu;o.font=`600 32px ${B}`;o.fillText(TR('MA RÉTROSPECTIVE MUSCU'),84,330);
+  const ns=fmtNum(Y.n);
+  o.font=`700 132px ${D}`;const nsW=o.measureText(ns).width;
+  o.fillStyle=fg;o.fillText(ns,80,470);
+  o.fillStyle=mu;o.font=`700 40px ${D}`;
+  o.fillText(TR(`séance${Y.n>1?'s':''}`).toUpperCase(),80+nsW+22,470);
+
+  /* un polaroïd : cadre clair légèrement tourné, face colorée, date en bas */
+  const pol=(m,cx,cy,w,h,rot)=>{
+    o.save();o.translate(cx,cy);o.rotate(rot*Math.PI/180);
+    o.shadowColor='rgba(0,0,0,.45)';o.shadowBlur=26;o.shadowOffsetY=10;
+    o.fillStyle='#F6F6F4';o.beginPath();o.roundRect(-w/2,-h/2,w,h,8);o.fill();
+    o.shadowColor='transparent';
+    const pad=13,fh=h-58;
+    o.fillStyle=m.c?red:'#12161B';o.beginPath();o.roundRect(-w/2+pad,-h/2+pad,w-pad*2,fh-pad,4);o.fill();
+    const x0=-w/2+pad+18;let yy=-h/2+pad+40;
+    o.fillStyle=m.c?'rgba(255,255,255,.85)':'rgba(255,255,255,.8)';o.font=`700 19px ${B}`;
+    for(const l of wrapTxt(o,TR(m.k).toUpperCase(),w-pad*2-36).slice(0,2)){o.fillText(l,x0,yy);yy+=24}
+    o.fillStyle='#fff';o.font=`700 42px ${D}`;
+    o.fillText(String(m.v).toUpperCase(),x0,-h/2+pad+fh-56);
+    o.fillStyle='rgba(255,255,255,.75)';o.font=`500 21px ${B}`;
+    o.fillText(ell(o,m.s,w-pad*2-36),x0,-h/2+pad+fh-24);
+    o.fillStyle='#1A1A18';o.font=`700 30px ${D}`;o.textAlign='center';
+    o.fillText(m.d,0,h/2-16);o.textAlign='left';
+    o.restore();
+  };
+  const M=yearMoments(Y);
+  if(M.length){
+    const w=430,h=330,cx=[300,780],cy=[760,1130],rot=[-3.5,2.5,-2,3];
+    M.slice(0,4).forEach((m,i)=>pol(m,cx[i%2],cy[(i/2)|0],w,h,rot[i]));
   }
-  if(Y.topE.length){o.fillStyle=mu;o.font=`600 30px ${B}`;o.fillText('EXERCICE DE L\'ANNÉE',80,yy+10);
-    o.fillStyle=fg;o.font=`700 60px ${D}`;let n=ex(Y.topE[0][0]).name.toUpperCase();
-    while(o.measureText(n).width>920&&n.length>4)n=n.slice(0,-2);o.fillText(n,80,yy+80)}
-  try{const L=await new Promise((ok,ko)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=ko;im.src='media/logo.svg'});o.drawImage(L,80,1920-230,110,110)}catch(e){}
-  o.fillStyle=fg;o.font=`800 54px ${D}`;o.fillText('CARNET DE FONTE',214,1920-158);
-  o.fillStyle=mu;o.font=`500 28px ${B}`;o.fillText('Carnet de muscu gratuit · sans pub',214,1920-116);
+
+  const h2=Math.round(Y.dur/36e5);
+  const bas=[[TR('SOULEVÉ'),fmtVol(Y.vol)],[TR('HEURES'),fmtNum(h2)],[TR('RECORDS'),fmtNum(Y.prs.length)]];
+  bas.forEach(([k,v],i)=>{const X0=80+i*307;
+    o.fillStyle='#171A1E';o.beginPath();o.roundRect(X0,1420,293,150,24);o.fill();
+    o.fillStyle=mu;o.font=`600 24px ${B}`;o.fillText(k,X0+22,1472);
+    o.fillStyle=fg;let fs=50;o.font=`700 ${fs}px ${D}`;
+    while(o.measureText(v).width>249&&fs>26){fs-=2;o.font=`700 ${fs}px ${D}`}
+    o.fillText(v,X0+22,1530)});
+
+  try{const L=await new Promise((ok,ko)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=ko;im.src='media/logo.svg'});
+    o.drawImage(L,80,H-230,110,110)}catch(e){}
+  o.fillStyle=fg;o.font=`800 54px ${D}`;o.fillText('CARNET DE FONTE',214,H-158);
+  o.fillStyle=mu;o.font=`500 28px ${B}`;o.fillText(TR('Carnet de muscu gratuit · sans pub'),214,H-116);
+
   const blob=await new Promise(r=>out.toBlob(r,'image/png'));
-  if(NATIVE&&CP.Filesystem&&CP.Share){try{const b64=await new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.readAsDataURL(blob)});
-    const f=await CP.Filesystem.writeFile({path:`retrospective-${y}.png`,data:b64,directory:'CACHE'});
-    await CP.Share.share({title:`Ma rétrospective ${y}`,files:[f.uri],dialogTitle:'Partager'});return}catch(e){if(/cancel/i.test(String(e&&e.message)))return}}
-  try{const f=new File([blob],`retrospective-${y}.png`,{type:'image/png'});
+  const nom=`retrospective-${y}.png`;
+  if(NATIVE&&CP.Filesystem&&CP.Share){try{
+    const b64=await new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.readAsDataURL(blob)});
+    const f=await CP.Filesystem.writeFile({path:nom,data:b64,directory:'CACHE'});
+    await CP.Share.share({title:`Ma rétrospective ${y}`,files:[f.uri],dialogTitle:'Partager'});return
+  }catch(e){if(/cancel/i.test(String(e&&e.message)))return}}
+  try{const f=new File([blob],nom,{type:'image/png'});
     if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
-  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`retrospective-${y}.png`;a.click();
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=nom;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
+/* deux utilitaires de texte pour le canevas, qui n'a ni retour à la ligne ni ellipse */
+function wrapTxt(o,txt,max){const mots=String(txt).split(' '),L=[];let l='';
+  for(const m of mots){const t=l?l+' '+m:m;if(o.measureText(t).width>max&&l){L.push(l);l=m}else l=t}
+  if(l)L.push(l);return L}
+function ell(o,txt,max){let t=String(txt);if(o.measureText(t).width<=max)return t;
+  while(t.length>3&&o.measureText(t+'…').width>max)t=t.slice(0,-1);return t+'…'}
 /* Le créneau favori, sur un cadran de 24 h : midi en haut, minuit en bas.
    Une heure moyenne ne veut rien dire ; une plage, si. */
 const CRENEAUX=[['Matin',5,11],['Midi',11,14],['Après-midi',14,18],['Soirée',18,23],['Nuit',23,29]];
@@ -1888,6 +1930,7 @@ function yearStory(y){
   try{if(typeof trDom==='function')trDom(el)}catch(e){}
 
   const body=el.querySelector('.st-body'),bars=[...el.querySelectorAll('.st-bars b')];
+  let t0=0,reste=0,pause=false;
   const DUR=4200,red=!window.matchMedia||!matchMedia('(prefers-reduced-motion: reduce)').matches;
   function show(i){
     if(i<0)i=0;
@@ -1911,7 +1954,8 @@ function yearStory(y){
        serait vue en français une fraction de seconde. On traduit à la construction. */
     try{if(typeof trDom==='function')trDom(body)}catch(e){}
     if(c.num)countUp(body.querySelector('.st-v'),+c.v,red);
-    clearTimeout(stT);if(!c.fin)stT=setTimeout(()=>show(stI+1),du);
+    clearTimeout(stT);t0=Date.now();pause=false;el.classList.remove('st-pause');
+    if(!c.fin)stT=setTimeout(()=>show(stI+1),du);
   }
   /* un chiffre qui grimpe se regarde ; un chiffre posé se survole */
   function countUp(node,to,anim){
@@ -1923,7 +1967,22 @@ function yearStory(y){
   function close(){clearTimeout(stT);el.remove();document.body.classList.remove('st-on');document.removeEventListener('keydown',key)}
   function key(e){if(e.key==='Escape')close();else if(e.key==='ArrowRight')show(stI+1);else if(e.key==='ArrowLeft')show(stI-1)}
   el.querySelector('.st-x').onclick=close;
-  el.querySelectorAll('.st-tap').forEach(b=>b.onclick=()=>show(stI+(+b.dataset.d)));
+  /* Maintenir fige la carte : sans ça, impossible de lire les dates des polaroïds.
+     Un appui court reste une navigation, un appui long une pause. */
+  const geler=()=>{if(pause)return;pause=true;clearTimeout(stT);
+    reste=Math.max(0,(C[stI].dur||DUR)-(Date.now()-t0));
+    bars[stI].style.animationPlayState='paused';el.classList.add('st-pause')};
+  const degeler=()=>{if(!pause)return;pause=false;t0=Date.now()-((C[stI].dur||DUR)-reste);
+    bars[stI].style.animationPlayState='running';el.classList.remove('st-pause');
+    if(!C[stI].fin)stT=setTimeout(()=>show(stI+1),reste)};
+  el.querySelectorAll('.st-tap').forEach(b=>{
+    let hold=null,avale=false;
+    const relache=()=>{clearTimeout(hold);if(pause){degeler();avale=true}};
+    b.addEventListener('pointerdown',()=>{avale=false;hold=setTimeout(geler,240)});
+    b.addEventListener('pointerup',relache);
+    b.addEventListener('pointercancel',relache);
+    /* la navigation reste sur le clic : c'est lui qu'émet aussi une activation au clavier */
+    b.addEventListener('click',()=>{if(avale){avale=false;return}show(stI+(+b.dataset.d))})});
   document.addEventListener('keydown',key);
   show(0);
 }
@@ -1933,7 +1992,9 @@ function checkYearReport(){
   const d=new Date(),m=d.getMonth(),y=m===0?d.getFullYear()-1:d.getFullYear();
   if(m!==0&&!(m===11&&d.getDate()>=15))return;
   if(S.settings.lastYear===y||S.active)return;
-  if(!yearStats(y).n)return;
+  /* en dessous de cinq séances le bilan dessert plus qu'il ne motive : on ne le propose pas,
+     il reste accessible depuis l'historique pour qui le veut */
+  if(yearStats(y).n<5)return;
   S.settings.lastYear=y;save();
   setTimeout(()=>{if(MODAL)return;openDlg({title:`Ta rétrospective ${y} est prête`,
     html:`<p class="dtext">${yearStats(y).n} séances, le poids total soulevé, tes records et ta régularité sur l'année.</p>`,
