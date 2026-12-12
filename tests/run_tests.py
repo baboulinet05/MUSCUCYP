@@ -174,6 +174,14 @@ with sync_playwright() as p:
     pr.evaluate("document.querySelectorAll('.st-tap')[1].click()"); pr.wait_for_timeout(300)
     check('story : on avance en touchant', 'TU T\'ES ENTRAÎNÉ' in pr.evaluate("document.querySelector('#story .st-k').textContent").upper())
     pr.evaluate("document.querySelector('.st-x').click()"); pr.wait_for_timeout(300)
+    pr.evaluate("(()=>{yearStory(%d)})()" % an); pr.wait_for_timeout(500)
+    types = pr.evaluate("(()=>{const o=[];for(let i=0;i<14;i++){const b=document.querySelector('#story .st-body');if(b)o.push(b.className);const t=document.querySelectorAll('.st-tap')[1];if(t)t.click()}return o})()")
+    check('story : cadran, polaroids et barre sont dans la serie',
+          any('tf' in c for c in types) and any('tm' in c for c in types) and any('tl' in c for c in types), str(types))
+    pr.evaluate("(()=>{yearStory(%d)})()" % an); pr.wait_for_timeout(400)
+    check('story : deux ouvertures n empilent pas deux calques',
+          pr.evaluate("document.querySelectorAll('#story').length") == 1)
+    pr.evaluate("(()=>{document.querySelector('.st-x').click()})()"); pr.wait_for_timeout(250)
     check('story : se ferme proprement', pr.evaluate("!document.querySelector('#story') && !document.body.classList.contains('st-on')"))
     pr.context.close()
 

@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='5.0';
+const APP_VERSION='5.1';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1641,12 +1641,12 @@ function checkMonthReport(){const now=mKey(Date.now());if(S.settings.lastReport=
 function yearStats(y){
   const a=new Date(y,0,1).getTime(),b=new Date(y+1,0,1).getTime();
   const H=S.history.filter(w=>w.start>=a&&w.start<b);
-  const mus={},exs={},mois=Array(12).fill(0),jours=Array(7).fill(0);
+  const mus={},exs={},mois=Array(12).fill(0),jours=Array(7).fill(0),heures=Array(24).fill(0);
   let vol=0,dur=0,kcal=0,sets=0,reps=0,prs=[];
   for(const w of H){
     vol+=wVolume(w);dur+=Math.max(0,w.end-w.start);kcal+=kcalFor(w);sets+=wSets(w);
     prs=prs.concat((w.prs||[]).map(p=>({...p,t:w.start})));
-    const d=new Date(w.start);mois[d.getMonth()]++;jours[(d.getDay()+6)%7]++;
+    const d=new Date(w.start);mois[d.getMonth()]++;jours[(d.getDay()+6)%7]++;heures[d.getHours()]++;
     for(const e of w.exercises){const X=ex(e.exId);
       for(const s of e.sets){if(s.t==='w'||s.done===false)continue;reps+=(+s.b||0)}
       const n=e.sets.filter(s=>s.t!=='w'&&s.done!==false).length;
@@ -1658,7 +1658,7 @@ function yearStats(y){
   for(const m of sem){cur=(prev&&m-prev<=7.5*864e5)?cur+1:1;serie=Math.max(serie,cur);prev=m}
   const topM=Object.entries(mus).sort((x,z)=>z[1]-x[1]);
   const topE=Object.entries(exs).sort((x,z)=>z[1]-x[1]).slice(0,5);
-  return{y,H,n:H.length,vol,dur,kcal,sets,reps,prs,sem:sem.length,serie,mois,jours,topM,topE};
+  return{y,H,n:H.length,vol,dur,kcal,sets,reps,prs,sem:sem.length,serie,mois,jours,heures,topM,topE};
 }
 /* Une tonne soulevée ne parle à personne : on la ramène à quelque chose de concret. */
 function volImage(kg){
@@ -1688,6 +1688,7 @@ function yearHTML(y){
       <span class="ys">${['J','F','M','A','M','J','J','A','S','O','N','D'].join(' · ')}</span></div>
     ${Y.topE.length?`<div class="yc"><span class="yk">Tes exercices les plus pratiqués</span><ol class="ytop">${Y.topE.map(([id,n])=>`<li><span>${esc(ex(id).name)}</span><em>${n}×</em></li>`).join('')}</ol></div>`:''}
     ${Y.topM.length?carte('Muscle le plus travaillé',Y.topM[0][0],`${Y.topM[0][1]} séries`):''}
+    ${(()=>{const M=yearMoments(Y);return M.length?`<div class="yc"><span class="yk">Séances marquantes</span>${momentsHTML(M)}</div>`:''})()}
     ${Y.prs.length?carte('Records battus',fmtNum(Y.prs.length),'de nouveaux sommets cette année'):''}
     <button class="btn btn-primary block" data-act="year-story:${y}">${icon('play')}Voir ma rétrospective</button>
     <button class="btn btn-soft block" data-act="year-share:${y}">Partager l'image</button>
@@ -1729,6 +1730,78 @@ async function yearShare(y){
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`retrospective-${y}.png`;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
+/* Le créneau favori, sur un cadran de 24 h : midi en haut, minuit en bas.
+   Une heure moyenne ne veut rien dire ; une plage, si. */
+const CRENEAUX=[['Matin',5,11],['Midi',11,14],['Après-midi',14,18],['Soirée',18,23],['Nuit',23,29]];
+function creneau(Y){
+  const h=Y.heures||[];let tot=0;for(const n of h)tot+=n;
+  if(!tot)return null;
+  let best=null;
+  for(const [nom,a,b] of CRENEAUX){let n=0;for(let i=a;i<b;i++)n+=h[i%24]||0;
+    if(!best||n>best.n)best={nom,a,b,n}}
+  return{...best,pct:Math.round(best.n/tot*100),tot};
+}
+function dialSVG(Y){
+  const C=creneau(Y);if(!C)return'';
+  const R=112,cx=130,cy=130;
+  const pt=(hh,r)=>{const a=((hh-12)/24)*2*Math.PI;return[cx+Math.sin(a)*r,cy-Math.cos(a)*r]};
+  let ticks='';
+  for(let i=0;i<24;i++){const gros=i%6===0,[x1,y1]=pt(i,R-(gros?14:7)),[x2,y2]=pt(i,R);
+    ticks+=`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="${gros?'tg':'tp'}"/>`}
+  let lab='';
+  for(const i of [0,6,12,18]){const [x,y]=pt(i,R-30);
+    lab+=`<text x="${x.toFixed(1)}" y="${(y+5).toFixed(1)}" class="dl">${String(i).padStart(2,'0')}</text>`}
+  /* l'arc du créneau : un simple arc de cercle entre les deux heures */
+  const [ax,ay]=pt(C.a,R-3),[bx,by]=pt(C.b,R-3),grand=(C.b-C.a)>12?1:0;
+  const arc=`<path d="M${ax.toFixed(1)},${ay.toFixed(1)} A${R-3},${R-3} 0 ${grand} 1 ${bx.toFixed(1)},${by.toFixed(1)}" class="da"/>`;
+  const mid=(C.a+C.b)/2,[nx,ny]=pt(mid,R-34);
+  return`<svg viewBox="0 0 260 260" class="dial" aria-hidden="true">
+    <circle cx="${cx}" cy="${cy}" r="${R}" class="dc"/>${ticks}${lab}${arc}
+    <line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" class="dn"/>
+    <circle cx="${cx}" cy="${cy}" r="5" class="dp"/></svg>`;
+}
+/* La barre chargée : chaque chiffre de l'année devient un disque qui glisse sur la barre.
+   Un tableau de chiffres ne se regarde pas ; une barre qui se charge, si. */
+function barreSVG(Y){
+  const h=Math.round(Y.dur/36e5);
+  const L=[['Séances',fmtNum(Y.n)],['Heures',fmtNum(h)],['Séries',fmtNum(Y.sets)],
+    ['Répétitions',fmtNum(Y.reps)],['Records',fmtNum(Y.prs.length)],['Semaines',fmtNum(Y.sem)],
+    ['Volume',fmtVol(Y.vol)]];
+  return`<div class="barre"><i class="bm"></i><i class="bm r"></i>
+    ${L.map(([k,v],j)=>`<div class="bd" style="--dl:${.1+j*.13}s"><span>${k}</span><b>${v}</b></div>`).join('')}
+    <i class="bs"></i></div>`;
+}
+/* L'équivalence, mais montrée : des disques de 20 kg plutôt qu'un chiffre abstrait. */
+function disquesHTML(vol){
+  const n=Math.round(vol/20);if(n<1)return'';
+  const vus=Math.max(3,Math.min(14,Math.round(n/Math.pow(10,String(n).length-2))||3));
+  return`<div class="disq">${Array.from({length:vus},(_,j)=>`<i style="--dl:${.1+j*.055}s"></i>`).join('')}</div>
+    <span class="st-s">soit ${fmtNum(n)} disques de 20 kg</span>`;
+}
+/* Les séances qui sortent du lot. Quatre polaroïds qui arrivent en cascade :
+   c'est ce qui donne une mémoire à l'année, là où les totaux restent abstraits. */
+function yearMoments(Y){
+  const H=Y.H;if(!H.length)return[];
+  const d=t=>new Date(t).toLocaleDateString(LOC,{day:'numeric',month:'short'}).replace('.','');
+  const nom=w=>{const e=w.exercises&&w.exercises[0];return w.name||(e?ex(e.exId).muscle:'')||'Séance'};
+  const pick=(f)=>H.reduce((a,b)=>f(b)>f(a)?b:a,H[0]);
+  const M=[];
+  const rec=pick(w=>(w.prs||[]).length);
+  if((rec.prs||[]).length)M.push({k:'Plus de records',i:'trophy',v:`${rec.prs.length} record${rec.prs.length>1?'s':''}`,s:nom(rec),d:d(rec.start),c:1});
+  const lng=pick(w=>w.end-w.start);
+  if(lng.end-lng.start>0)M.push({k:'Séance la plus longue',i:'clock',v:fmtDurLong(lng.end-lng.start),s:nom(lng),d:d(lng.start)});
+  const hvy=pick(w=>wVolume(w));
+  if(wVolume(hvy)>0)M.push({k:'Séance la plus lourde',i:'weight',v:fmtVol(wVolume(hvy)),s:nom(hvy),d:d(hvy.start),c:1});
+  const tard=pick(w=>{const e=new Date(w.end);return e.getHours()*60+e.getMinutes()});
+  M.push({k:'Fin la plus tardive',i:'timer',v:new Date(tard.end).toLocaleTimeString(LOC,{hour:'2-digit',minute:'2-digit'}),s:nom(tard),d:d(tard.start)});
+  return M.slice(0,4);
+}
+function momentsHTML(M){
+  return`<div class="pols">${M.map((m,j)=>`<figure class="pol" style="--r:${[-3.5,2.5,-2,3][j]||0}deg;--dl:${.12+j*.17}s">
+    <div class="pf${m.c?' acc':''}"><span class="pk">${esc(m.k)}</span><span class="pi">${icon(m.i)}</span>
+      <span class="pv">${esc(String(m.v))}</span><span class="ps">${esc(m.s)}</span></div>
+    <figcaption>${esc(m.d)}</figcaption></figure>`).join('')}</div>`;
+}
 /* Rétrospective en mode story : plein écran, une idée par carte, ça défile tout seul
    et on touche pour avancer. C'est ce format qui donne envie de regarder jusqu'au bout,
    et de partager. Tout est fait en CSS et en DOM, aucune dépendance. */
@@ -1742,20 +1815,28 @@ function yearStory(y){
   C.push({t:'a',k:String(y),v:'Ton année',s:'en fonte'});
   C.push({t:'b',k:'Tu t\'es entraîné',v:Y.n,u:`séance${Y.n>1?'s':''}`,
     s:P.n?`${Y.n>=P.n?'+':''}${Y.n-P.n} par rapport à ${y-1}`:'',num:1});
-  C.push({t:'c',k:'Tu as soulevé',v:Math.round(Y.vol),u:'kg',s:volImage(Y.vol),num:1});
+  C.push({t:'c',k:'Tu as soulevé',v:Math.round(Y.vol),u:'kg',s:volImage(Y.vol),num:1,html:disquesHTML(Y.vol),dur:5200});
   C.push({t:'d',k:'Sous la barre',v:h,u:`heure${h>1?'s':''}`,s:`${fmtNum(Y.sets)} séries et ${fmtNum(Y.reps)} répétitions`,num:1});
   C.push({t:'e',k:'Tu as été là',v:Y.sem,u:'semaines sur 52',
     s:Y.serie>1?`ta meilleure série : ${Y.serie} semaines d'affilée`:'',num:1});
-  if(jmax)C.push({t:'f',k:'Ton jour, c\'est',v:cap(JOURS[Y.jours.indexOf(jmax)]),s:`${jmax} séances y sont passées`});
+  const CR=creneau(Y);
+  if(CR)C.push({t:'f',k:'Ton créneau',v:CR.nom,s:`${CR.pct} % de tes séances${jmax?` · ${cap(JOURS[Y.jours.indexOf(jmax)])} est ton jour`:''}`,
+    html:dialSVG(Y),dur:6000});
+  else if(jmax)C.push({t:'f',k:'Ton jour, c\'est',v:cap(JOURS[Y.jours.indexOf(jmax)]),s:`${jmax} séances y sont passées`});
   if(mmax)C.push({t:'g',k:'Ton meilleur mois',v:cap(new Date(y,Y.mois.indexOf(mmax),1).toLocaleDateString(LOC,{month:'long'})),
     s:`${mmax} séance${mmax>1?'s':''}`});
   if(Y.topE.length)C.push({t:'h',k:'Ton exercice de l\'année',v:ex(Y.topE[0][0]).name,s:`${Y.topE[0][1]} fois`,
     list:Y.topE.slice(1,5).map(([id,n])=>`<li><span>${esc(ex(id).name)}</span><em>${n}×</em></li>`).join('')});
   if(Y.topM.length)C.push({t:'i',k:'Le muscle qui a le plus donné',v:Y.topM[0][0],s:`${Y.topM[0][1]} séries`});
+  const MO=yearMoments(Y);
+  if(MO.length)C.push({t:'m',k:'Certaines séances',v:'se sont démarquées',html:momentsHTML(MO),dur:7000});
   if(Y.prs.length)C.push({t:'j',k:'Tu as battu',v:Y.prs.length,u:`record${Y.prs.length>1?'s':''}`,s:'de nouveaux sommets',num:1});
+  C.push({t:'l',k:'Ton année en un coup d\'œil',v:'',html:barreSVG(Y),dur:7500});
   C.push({t:'k',k:String(y),v:'Rendez-vous',s:`en ${y+1}`,fin:1});
 
   stN=C.length;stI=0;
+  /* deux appuis rapprochés empilaient deux calques : on repart toujours d'un écran propre */
+  clearTimeout(stT);document.querySelectorAll('#story').forEach(n=>n.remove());
   const el=document.createElement('div');el.id='story';el.className='story';
   el.innerHTML=`<div class="st-bars">${C.map(()=>'<i><b></b></i>').join('')}</div>
     <button class="st-x" aria-label="Fermer">${icon('x')||'✕'}</button>
@@ -1771,18 +1852,20 @@ function yearStory(y){
     stI=i;const c=C[i];
     bars.forEach((b,j)=>{b.style.animation='none';b.style.width=j<i?'100%':'0'});
     void bars[i].offsetWidth;
-    if(red)bars[i].style.animation=`stfill ${DUR}ms linear forwards`;else bars[i].style.width='100%';
+    const du=c.dur||DUR;
+    if(red)bars[i].style.animation=`stfill ${du}ms linear forwards`;else bars[i].style.width='100%';
     body.className='st-body t'+c.t;
     body.innerHTML=`<div class="st-card">
       <span class="st-k">${esc(c.k)}</span>
-      <span class="st-v${c.num?' n':''}">${c.num?'0':esc(String(c.v))}</span>
+      ${c.v?`<span class="st-v${c.num?' n':''}">${c.num?'0':esc(String(c.v))}</span>`:''}
       ${c.u?`<span class="st-u">${esc(c.u)}</span>`:''}
       ${c.s?`<span class="st-s">${esc(c.s)}</span>`:''}
       ${c.list?`<ol class="st-list">${c.list}</ol>`:''}
+      ${c.html||''}
       ${c.fin?`<div class="st-end"><button class="btn btn-primary block" data-act="year-share:${y}">Partager mon image</button></div>`:''}
     </div>`;
     if(c.num)countUp(body.querySelector('.st-v'),+c.v,red);
-    clearTimeout(stT);if(!c.fin)stT=setTimeout(()=>show(stI+1),DUR);
+    clearTimeout(stT);if(!c.fin)stT=setTimeout(()=>show(stI+1),du);
   }
   /* un chiffre qui grimpe se regarde ; un chiffre posé se survole */
   function countUp(node,to,anim){
