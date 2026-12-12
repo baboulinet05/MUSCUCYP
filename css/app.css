@@ -446,3 +446,24 @@ h3{margin:0;font:700 20px/1.15 var(--f-display);letter-spacing:.01em}
 .hello{background:var(--raised);border-radius:16px;padding:14px 16px;margin:2px 0 14px}
 .hello b{display:block;font:700 18px var(--f-display);text-transform:uppercase;letter-spacing:.02em;margin-bottom:4px}
 .hello span{color:var(--muted);font-size:14px;line-height:1.5}
+
+/* Rétrospective de l'année : des chiffres rares, qu'on regarde une fois par an.
+   D'où des cartes plus grandes et plus aérées que le reste de l'appli. */
+.ywrap{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px}
+.yhero{background:var(--accent);color:var(--accent-ink);border-radius:20px;padding:22px 20px 20px;display:flex;flex-direction:column}
+.yhero .yy{font:700 20px var(--f-display);letter-spacing:.14em;opacity:.8}
+.yhero .yn{font:700 86px/1 var(--f-display);margin:2px 0}
+.yhero .yl{font:600 17px var(--f-text);opacity:.9}
+.yhero .ys{color:inherit;opacity:.8;margin-top:6px}
+.yc{background:var(--raised);border-radius:18px;padding:16px 18px;display:flex;flex-direction:column;gap:3px}
+.yk{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+.yv{font:700 40px/1.05 var(--f-display);text-transform:uppercase}
+.ys{color:var(--muted);font-size:13.5px;line-height:1.45}
+.ybars{display:flex;align-items:flex-end;gap:5px;height:76px;margin:10px 0 6px}
+.ybars i{flex:1;background:var(--accent);border-radius:3px;min-height:3px;opacity:.9}
+.ytop{list-style:none;margin:8px 0 0;padding:0;counter-reset:y}
+.ytop li{counter-increment:y;display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+.ytop li:first-child{border-top:0}
+.ytop li::before{content:counter(y);color:var(--accent);font:700 17px var(--f-display);width:16px}
+.ytop li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ytop li em{color:var(--muted);font-style:normal;font-size:14px}

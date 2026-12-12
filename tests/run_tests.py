@@ -154,6 +154,21 @@ with sync_playwright() as p:
     check('accueil vide : pas de rappel de sauvegarde sans donnees', 'Sauvegarde tes données' not in pv.content())
     pv.context.close()
 
+    print('Rétrospective de l\'année')
+    pr = page(OLD_SAVE)
+    an = datetime.date.today().year
+    pr.evaluate("closeDlg();ui.tab='historique';renderAll()"); pr.wait_for_timeout(400)
+    check('rétrospective : bouton present dans l historique', ('Rétrospective %d' % an) in pr.content())
+    pr.evaluate("(()=>{closeDlg();ACTS.year(%d)})()" % an); pr.wait_for_timeout(600)
+    html = pr.content()
+    check('rétrospective : la fiche s ouvre', 'ywrap' in html and 'séance' in html)
+    st = pr.evaluate("(()=>{const Y=yearStats(%d);return{n:Y.n,vol:Y.vol,sem:Y.sem,serie:Y.serie,mois:Y.mois.length,top:Y.topE.length}})()" % an)
+    check('rétrospective : les totaux de l annee sont calcules',
+          st['n'] >= 1 and st['vol'] > 0 and st['mois'] == 12 and st['top'] >= 1, str(st))
+    check('rétrospective : semaines actives coherentes', 1 <= st['sem'] <= 52, str(st['sem']))
+    check('rétrospective : une annee sans seance reste vide', pr.evaluate("yearStats(1990).n") == 0)
+    pr.context.close()
+
     print('Fusion de deux sauvegardes')
     pf = page(OLD_SAVE)
     autre = json.loads(json.dumps(OLD_SAVE))

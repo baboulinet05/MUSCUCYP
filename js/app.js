@@ -42,6 +42,7 @@ const clone=o=>JSON.parse(JSON.stringify(o));
 const num=v=>{if(v===''||v==null)return NaN;const n=parseFloat(String(v).replace(',','.'));return isFinite(n)?n:NaN};
 const fmt=n=>{n=+n;if(!isFinite(n))return'';return(Math.round(n*100)/100).toString().replace('.',',')};
 const fmtVol=n=>Math.round(n).toLocaleString(LOC)+' kg';
+const fmtNum=n=>Number(n).toLocaleString(LOC);
 const fmtDur=ms=>{const s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?`${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${m}:${String(x).padStart(2,'0')}`};
 const fmtDurLong=ms=>{const m=Math.max(1,Math.round(ms/60000));return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')};
 const fmtSec=s=>{s=Math.round(+s||0);return s<60?s+' s':Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -65,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='4.8';
+const APP_VERSION='4.9';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -526,7 +527,10 @@ function seanceView(){
 
 function histView(){
   const H=S.history;
-  const head=`<header class="vh"><div><p class="eyebrow">${H.length} séance${H.length>1?'s':''} au total</p><h1>Historique</h1></div>${H.length?`<span class="btnrow" style="flex:none;gap:6px"><button class="btn btn-soft sm" data-act="month:${mKey(Date.now())}">${icon('cal')}Bilan</button><button class="btn btn-soft sm" data-act="records">${icon('trophy')}Records</button></span>`:''}</header>`;
+  const head=`<header class="vh"><div><p class="eyebrow">${H.length} séance${H.length>1?'s':''} au total</p><h1>Historique</h1></div>${H.length?`<span class="btnrow" style="flex:none;gap:6px"><button class="btn btn-soft sm" data-act="month:${mKey(Date.now())}">${icon('cal')}Bilan</button><button class="btn btn-soft sm" data-act="records">${icon('trophy')}Records</button></span>`:''}</header>${(()=>{
+    /* la rétrospective reste atteignable toute l'année, pas seulement en janvier */
+    const an=new Date().getFullYear(),y=yearStats(an).n?an:(yearStats(an-1).n?an-1:0);
+    return y?`<button class="btn btn-soft block" data-act="year:${y}" style="margin:0 0 12px">${icon('trophy')}Rétrospective ${y}</button>`:''})()}`;
   if(!H.length)return`<div class="wrap">${head}<div class="empty">${platesHTML()}<b>Aucune séance pour l'instant</b>Termine ta première séance : elle apparaîtra ici avec sa durée, son volume et tes records.</div></div>`;
   const wk=monday(Date.now());const thisWeek=H.filter(w=>w.start>=wk);
   const weeks=[];for(let k=7;k>=0;k--){const d=new Date(wk);d.setDate(d.getDate()-7*k);weeks.push(d.getTime())}
@@ -743,7 +747,7 @@ function pushDetail(d){ui.detail.push(d);renderDetail();renderRestBar()}
 function renderDetail(){const el=$('#detail');const d=ui.detail[ui.detail.length-1];
   if(!d){el.hidden=true;el.innerHTML='';return}
   if(d.kind==='w'&&!S.history.some(w=>w.id===d.id)){ui.detail.pop();return renderDetail()}
-  el.hidden=false;el.innerHTML=d.kind==='ex'?exDetailHTML(d.id):d.kind==='body'?bodyDetailHTML():d.kind==='meas'?measDetailHTML(d.id):d.kind==='records'?recordsHTML():d.kind==='programs'?programsHTML():d.kind==='month'?monthHTML(d.id):d.kind==='onb'?onbHTML():d.kind==='warm'?warmHTML():d.kind==='rec'?recHTML():d.kind==='plan'?planHTML():d.kind==='badges'?badgesHTML():d.kind==='lb'?lbHTML():wDetailHTML(d.id);el.querySelector('.sheet-body').scrollTop=0}
+  el.hidden=false;el.innerHTML=d.kind==='ex'?exDetailHTML(d.id):d.kind==='body'?bodyDetailHTML():d.kind==='meas'?measDetailHTML(d.id):d.kind==='records'?recordsHTML():d.kind==='programs'?programsHTML():d.kind==='month'?monthHTML(d.id):d.kind==='year'?yearHTML(d.id):d.kind==='onb'?onbHTML():d.kind==='warm'?warmHTML():d.kind==='rec'?recHTML():d.kind==='plan'?planHTML():d.kind==='badges'?badgesHTML():d.kind==='lb'?lbHTML():wDetailHTML(d.id);el.querySelector('.sheet-body').scrollTop=0}
 function slines(sets,type){let n=0;return`<div class="slist">${sets.map(s=>{const l=s.t==='n'?String(++n):s.t==='w'?'É':s.t==='d'?'D':'F';return`<div class="sline"><span class="l ${s.t}">${l}</span><span>${esc(setStr(s,type))}${s.rir!=null?` <em class="rir">RIR ${s.rir}</em>`:''}</span><span class="e">${type==='w'&&s.t!=='w'&&s.a&&s.b?'1RM ~'+Math.round(e1rm(s.a,s.b)):''}</span></div>`}).join('')}</div>`}
 function chartSVG(pts,unit){
   if(pts.length<2)return`<p class="dtext" style="font-size:14px">Le graphique de progression apparaît après deux séances avec cet exercice.</p>`;
@@ -1002,6 +1006,8 @@ const ACTS={
   'rest-adj'(d){const r=S.active&&S.active.rest;if(!r)return;d=+d;r.end+=d*1000;r.total=Math.max(1,r.total+d);if(r.end<=Date.now())S.active.rest=null;save();renderRestBar();tick();restSync()},
   'rest-skip'(){if(S.active)S.active.rest=null;save();renderRestBar();renderResume();restSync()},
   'month-pdf'(k){monthPdf(k)},
+  year(y){y=+y;if(ui.detail.length&&ui.detail[ui.detail.length-1].kind==='year')ui.detail.pop();pushDetail({kind:'year',id:y})},
+  'year-share'(y){yearShare(+y)},
   'month'(k){if(ui.detail.length&&ui.detail[ui.detail.length-1].kind==='month'){ui.detail[ui.detail.length-1].id=k;renderDetail()}else pushDetail({kind:'month',id:k})},
   'wu-start'(){warmStart()},'wu-pause'(){if(!WU)return;WU.paused=!WU.paused;renderDetail();warmDraw()},'wu-go'(d){warmGo(+d)},
   'wu-close'(){if(WU)clearInterval(WU.t);WU=null;ui.detail=ui.detail.filter(x=>x.kind!=='warm');renderDetail();renderRestBar()},
@@ -1627,6 +1633,113 @@ function checkMonthReport(){const now=mKey(Date.now());if(S.settings.lastReport=
   if(!had||!monthStats(prev).n||S.active)return;
   setTimeout(()=>{if(MODAL)return;openDlg({title:`Ton bilan de ${new Date(mStart(prev)).toLocaleDateString(LOC,{month:'long'})} est prêt`,html:`<p class="dtext">${monthStats(prev).n} séances, tes records et les muscles travaillés.</p>`,buttons:[{label:'Voir le bilan',kind:'primary',fn:()=>pushDetail({kind:'month',id:prev})},{label:'Plus tard',kind:'soft'}]})},800)}
 
+/* ================= Rétrospective de l'année ================= */
+/* Un bilan annuel, dans l'esprit des récapitulatifs de fin d'année : des chiffres
+   qu'on ne voit nulle part ailleurs dans l'appli, parce qu'ils ne prennent leur
+   sens qu'à cette échelle. Tout est calculé depuis l'historique local. */
+function yearStats(y){
+  const a=new Date(y,0,1).getTime(),b=new Date(y+1,0,1).getTime();
+  const H=S.history.filter(w=>w.start>=a&&w.start<b);
+  const mus={},exs={},mois=Array(12).fill(0),jours=Array(7).fill(0);
+  let vol=0,dur=0,kcal=0,sets=0,reps=0,prs=[];
+  for(const w of H){
+    vol+=wVolume(w);dur+=Math.max(0,w.end-w.start);kcal+=kcalFor(w);sets+=wSets(w);
+    prs=prs.concat((w.prs||[]).map(p=>({...p,t:w.start})));
+    const d=new Date(w.start);mois[d.getMonth()]++;jours[(d.getDay()+6)%7]++;
+    for(const e of w.exercises){const X=ex(e.exId);
+      for(const s of e.sets){if(s.t==='w'||s.done===false)continue;reps+=(+s.b||0)}
+      const n=e.sets.filter(s=>s.t!=='w'&&s.done!==false).length;
+      if(MAIN_M.includes(X.muscle))mus[X.muscle]=(mus[X.muscle]||0)+n;
+      exs[e.exId]=(exs[e.exId]||0)+1}}
+  /* la plus longue série de semaines d'affilée : ce qui compte sur un an, c'est la régularité */
+  const sem=[...new Set(H.map(w=>monday(w.start)))].sort((x,z)=>x-z);
+  let serie=0,cur=0,prev=0;
+  for(const m of sem){cur=(prev&&m-prev<=7.5*864e5)?cur+1:1;serie=Math.max(serie,cur);prev=m}
+  const topM=Object.entries(mus).sort((x,z)=>z[1]-x[1]);
+  const topE=Object.entries(exs).sort((x,z)=>z[1]-x[1]).slice(0,5);
+  return{y,H,n:H.length,vol,dur,kcal,sets,reps,prs,sem:sem.length,serie,mois,jours,topM,topE};
+}
+/* Une tonne soulevée ne parle à personne : on la ramène à quelque chose de concret. */
+function volImage(kg){
+  const E=[[1300,'voiture citadine','voitures citadines'],[7500,'éléphant d\'Afrique','éléphants d\'Afrique'],
+    [180000,'baleine à bosse','baleines à bosse'],[4e6,'Tour Eiffel','Tours Eiffel']];
+  let best=E[0];for(const e of E)if(kg/e[0]>=1)best=e;
+  const n=kg/best[0];if(n<1)return'';
+  const q=n<10?Math.round(n*10)/10:Math.round(n);
+  return`soit ${fmtNum(q)} ${q>=2?best[2]:best[1]}`;   /* en français le pluriel commence à deux */
+}
+function yearHTML(y){
+  const Y=yearStats(y),P=yearStats(y-1);
+  const h=Math.round(Y.dur/36e5),jmax=Math.max(...Y.jours),mmax=Math.max(...Y.mois);
+  const JOURS=['lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'];
+  const jbest=Y.jours.indexOf(jmax),mbest=Y.mois.indexOf(mmax);
+  const carte=(k,v,sub)=>`<div class="yc"><span class="yk">${k}</span><span class="yv">${v}</span>${sub?`<span class="ys">${sub}</span>`:''}</div>`;
+  const ev=P.n?`${Y.n>=P.n?'+':''}${Y.n-P.n} par rapport à ${y-1}`:'';
+  return`<div class="sheet-head"><button class="btn-ghost" data-act="d-close">${icon('chev-down')}Fermer</button><div class="sh-title">Rétrospective</div><span style="width:70px"></span></div>
+  <div class="sheet-body"><div class="ywrap">
+    <div class="yhero"><span class="yy">${y}</span><span class="yn">${fmtNum(Y.n)}</span><span class="yl">séance${Y.n>1?'s':''}</span>${ev?`<span class="ys">${ev}</span>`:''}</div>
+    ${carte('Tu as soulevé',fmtVol(Y.vol),volImage(Y.vol))}
+    ${carte('Passé à t\'entraîner',h+' h',`${fmtNum(Y.sets)} séries, ${fmtNum(Y.reps)} répétitions`)}
+    ${carte('Semaines actives',Y.sem+' / 52',Y.serie>1?`meilleure série : ${Y.serie} semaines d'affilée`:'')}
+    ${Y.n?carte('Ton jour de prédilection',cap(JOURS[jbest]),`${jmax} séance${jmax>1?'s':''}`):''}
+    ${Y.n?carte('Ton meilleur mois',cap(new Date(y,mbest,1).toLocaleDateString(LOC,{month:'long'})),`${mmax} séance${mmax>1?'s':''}`):''}
+    <div class="yc"><span class="yk">Tes mois</span><div class="ybars">${Y.mois.map((n,i)=>`<i style="height:${mmax?Math.max(3,n/mmax*100):3}%" title="${n}"></i>`).join('')}</div>
+      <span class="ys">${['J','F','M','A','M','J','J','A','S','O','N','D'].join(' · ')}</span></div>
+    ${Y.topE.length?`<div class="yc"><span class="yk">Tes exercices les plus pratiqués</span><ol class="ytop">${Y.topE.map(([id,n])=>`<li><span>${esc(ex(id).name)}</span><em>${n}×</em></li>`).join('')}</ol></div>`:''}
+    ${Y.topM.length?carte('Muscle le plus travaillé',Y.topM[0][0],`${Y.topM[0][1]} séries`):''}
+    ${Y.prs.length?carte('Records battus',fmtNum(Y.prs.length),'de nouveaux sommets cette année'):''}
+    <button class="btn btn-primary block" data-act="year-share" data-id="${y}">Partager ma rétrospective</button>
+    <p class="ys" style="text-align:center;padding:4px 0 10px">Calculée depuis ton historique, rien ne sort de ton téléphone.</p>
+  </div></div>`;
+}
+/* Image verticale prête à publier, sur le même principe que le partage de séance. */
+async function yearShare(y){
+  const Y=yearStats(y);if(!Y.n)return flash('Aucune séance cette année');
+  flash('Création de l\'image…');try{await document.fonts.ready}catch(e){}
+  const out=document.createElement('canvas');out.width=1080;out.height=1920;const o=trCtx(out.getContext('2d'));
+  const red=accentHex('d'),fg='#ECEEF0',mu='#8F98A1',D='"Barlow Condensed","Arial Narrow",sans-serif',B='"Figtree",system-ui,sans-serif';
+  const g=o.createRadialGradient(540,120,80,540,400,1500);g.addColorStop(0,'#2A3039');g.addColorStop(.55,'#0E1012');g.addColorStop(1,'#0E1012');
+  o.fillStyle=g;o.fillRect(0,0,1080,1920);
+  o.fillStyle=red;o.font=`800 190px ${D}`;o.fillText(String(y),80,300);
+  o.fillStyle=mu;o.font=`600 34px ${B}`;o.fillText('MA RÉTROSPECTIVE MUSCU',80,370);
+  const h=Math.round(Y.dur/36e5);
+  const lignes=[['SÉANCES',fmtNum(Y.n)],['SOULEVÉ',fmtVol(Y.vol)],['HEURES',String(h)],
+    ['SÉRIES',fmtNum(Y.sets)],['SEMAINES ACTIVES',Y.sem+' / 52'],['RECORDS',fmtNum(Y.prs.length)]];
+  let yy=520;
+  for(const [k,v] of lignes){
+    o.fillStyle='#171A1E';o.beginPath();o.roundRect(80,yy-66,920,140,26);o.fill();
+    o.fillStyle=mu;o.font=`600 30px ${B}`;o.fillText(k,120,yy-12);
+    o.fillStyle=fg;o.font=`700 72px ${D}`;o.textAlign='right';o.fillText(String(v),960,yy+38);o.textAlign='left';
+    yy+=170;
+  }
+  if(Y.topE.length){o.fillStyle=mu;o.font=`600 30px ${B}`;o.fillText('EXERCICE DE L\'ANNÉE',80,yy+10);
+    o.fillStyle=fg;o.font=`700 60px ${D}`;let n=ex(Y.topE[0][0]).name.toUpperCase();
+    while(o.measureText(n).width>920&&n.length>4)n=n.slice(0,-2);o.fillText(n,80,yy+80)}
+  try{const L=await new Promise((ok,ko)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=ko;im.src='media/logo.svg'});o.drawImage(L,80,1920-230,110,110)}catch(e){}
+  o.fillStyle=fg;o.font=`800 54px ${D}`;o.fillText('CARNET DE FONTE',214,1920-158);
+  o.fillStyle=mu;o.font=`500 28px ${B}`;o.fillText('Carnet de muscu gratuit · sans pub',214,1920-116);
+  const blob=await new Promise(r=>out.toBlob(r,'image/png'));
+  if(NATIVE&&CP.Filesystem&&CP.Share){try{const b64=await new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.readAsDataURL(blob)});
+    const f=await CP.Filesystem.writeFile({path:`retrospective-${y}.png`,data:b64,directory:'CACHE'});
+    await CP.Share.share({title:`Ma rétrospective ${y}`,files:[f.uri],dialogTitle:'Partager'});return}catch(e){if(/cancel/i.test(String(e&&e.message)))return}}
+  try{const f=new File([blob],`retrospective-${y}.png`,{type:'image/png'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`retrospective-${y}.png`;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+/* Proposée une fois, à la bascule de l'année : décembre pour regarder en arrière,
+   janvier pour ceux qui ouvrent l'appli après les fêtes. */
+function checkYearReport(){
+  const d=new Date(),m=d.getMonth(),y=m===0?d.getFullYear()-1:d.getFullYear();
+  if(m!==0&&!(m===11&&d.getDate()>=15))return;
+  if(S.settings.lastYear===y||S.active)return;
+  if(!yearStats(y).n)return;
+  S.settings.lastYear=y;save();
+  setTimeout(()=>{if(MODAL)return;openDlg({title:`Ta rétrospective ${y} est prête`,
+    html:`<p class="dtext">${yearStats(y).n} séances, le poids total soulevé, tes records et ta régularité sur l'année.</p>`,
+    buttons:[{label:'La voir',kind:'primary',fn:()=>ACTS.year(y)},{label:'Plus tard',kind:'soft'}]})},1800);
+}
+
 /* ================= Images hors connexion ================= */
 const MEDIA_CACHE='fonte-media';
 function mediaUrls(){const u=new Set();for(const id in INFO){const i=INFO[id];if(i.img){u.add(`media/img/${encodeURIComponent(i.img)}-0.webp`);u.add(`media/img/${encodeURIComponent(i.img)}-1.webp`);u.add(`media/thumb/${encodeURIComponent(i.img)}-0.webp`)}if(i.oe){u.add(`media/oei/${i.oe}-t.webp`);for(const t of i.oe1?['hold']:['start','end'])u.add(`media/oei/${i.oe}-${t}.webp`)}if(i.rp){u.add(`media/repdb/${i.rp}-t.webp`);for(const t of i.rp1?['main']:['start','peak'])u.add(`media/repdb/${i.rp}-${t}.webp`)}}return[...u]}
@@ -1819,7 +1932,7 @@ if(S.active){ui.edMode='workout';ui.editorOpen=true}
 applyTheme();renderAll();save();
 setTimeout(()=>maybeInstallPrompt(),1200);
 if(MEDIA_MODE==='packs'){new MutationObserver(hydrate).observe(document.body,{childList:true,subtree:true});hydrate()}
-setTimeout(()=>{if(!location.hash&&onbShouldShow())onbStart()},250);setTimeout(checkShareLink,300);setTimeout(checkFriendLink,320);setTimeout(checkMonthReport,1200);setTimeout(()=>checkBadges(true),1500);setTimeout(bkDaily,4000);setTimeout(bkOfferEmpty,2500);setTimeout(activeStale,2800);setTimeout(storageCheck,5000);
+setTimeout(()=>{if(!location.hash&&onbShouldShow())onbStart()},250);setTimeout(checkShareLink,300);setTimeout(checkFriendLink,320);setTimeout(checkMonthReport,1200);setTimeout(checkYearReport,2200);setTimeout(()=>checkBadges(true),1500);setTimeout(bkDaily,4000);setTimeout(bkOfferEmpty,2500);setTimeout(activeStale,2800);setTimeout(storageCheck,5000);
 /* l'appli installée n'est pas rechargée entre deux ouvertures : on revérifie au retour au premier plan */
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(()=>{activeStale();storageCheck()},700)});
 if('serviceWorker'in navigator&&!NATIVE&&document.querySelector('link[rel="manifest"]')){navigator.serviceWorker.register('sw.js').catch(()=>{})}
