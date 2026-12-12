@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='4.9';
+const APP_VERSION='5.0';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1008,6 +1008,7 @@ const ACTS={
   'month-pdf'(k){monthPdf(k)},
   year(y){y=+y;if(ui.detail.length&&ui.detail[ui.detail.length-1].kind==='year')ui.detail.pop();pushDetail({kind:'year',id:y})},
   'year-share'(y){yearShare(+y)},
+  'year-story'(y){yearStory(+y)},
   'month'(k){if(ui.detail.length&&ui.detail[ui.detail.length-1].kind==='month'){ui.detail[ui.detail.length-1].id=k;renderDetail()}else pushDetail({kind:'month',id:k})},
   'wu-start'(){warmStart()},'wu-pause'(){if(!WU)return;WU.paused=!WU.paused;renderDetail();warmDraw()},'wu-go'(d){warmGo(+d)},
   'wu-close'(){if(WU)clearInterval(WU.t);WU=null;ui.detail=ui.detail.filter(x=>x.kind!=='warm');renderDetail();renderRestBar()},
@@ -1688,7 +1689,8 @@ function yearHTML(y){
     ${Y.topE.length?`<div class="yc"><span class="yk">Tes exercices les plus pratiqués</span><ol class="ytop">${Y.topE.map(([id,n])=>`<li><span>${esc(ex(id).name)}</span><em>${n}×</em></li>`).join('')}</ol></div>`:''}
     ${Y.topM.length?carte('Muscle le plus travaillé',Y.topM[0][0],`${Y.topM[0][1]} séries`):''}
     ${Y.prs.length?carte('Records battus',fmtNum(Y.prs.length),'de nouveaux sommets cette année'):''}
-    <button class="btn btn-primary block" data-act="year-share" data-id="${y}">Partager ma rétrospective</button>
+    <button class="btn btn-primary block" data-act="year-story:${y}">${icon('play')}Voir ma rétrospective</button>
+    <button class="btn btn-soft block" data-act="year-share:${y}">Partager l'image</button>
     <p class="ys" style="text-align:center;padding:4px 0 10px">Calculée depuis ton historique, rien ne sort de ton téléphone.</p>
   </div></div>`;
 }
@@ -1727,6 +1729,75 @@ async function yearShare(y){
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`retrospective-${y}.png`;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
+/* Rétrospective en mode story : plein écran, une idée par carte, ça défile tout seul
+   et on touche pour avancer. C'est ce format qui donne envie de regarder jusqu'au bout,
+   et de partager. Tout est fait en CSS et en DOM, aucune dépendance. */
+let stT=null,stI=0,stN=0;
+function yearStory(y){
+  const Y=yearStats(y);if(!Y.n)return flash('Aucune séance cette année');
+  const JOURS=['lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'];
+  const jmax=Math.max(...Y.jours),mmax=Math.max(...Y.mois);
+  const h=Math.round(Y.dur/36e5),P=yearStats(y-1);
+  const C=[];
+  C.push({t:'a',k:String(y),v:'Ton année',s:'en fonte'});
+  C.push({t:'b',k:'Tu t\'es entraîné',v:Y.n,u:`séance${Y.n>1?'s':''}`,
+    s:P.n?`${Y.n>=P.n?'+':''}${Y.n-P.n} par rapport à ${y-1}`:'',num:1});
+  C.push({t:'c',k:'Tu as soulevé',v:Math.round(Y.vol),u:'kg',s:volImage(Y.vol),num:1});
+  C.push({t:'d',k:'Sous la barre',v:h,u:`heure${h>1?'s':''}`,s:`${fmtNum(Y.sets)} séries et ${fmtNum(Y.reps)} répétitions`,num:1});
+  C.push({t:'e',k:'Tu as été là',v:Y.sem,u:'semaines sur 52',
+    s:Y.serie>1?`ta meilleure série : ${Y.serie} semaines d'affilée`:'',num:1});
+  if(jmax)C.push({t:'f',k:'Ton jour, c\'est',v:cap(JOURS[Y.jours.indexOf(jmax)]),s:`${jmax} séances y sont passées`});
+  if(mmax)C.push({t:'g',k:'Ton meilleur mois',v:cap(new Date(y,Y.mois.indexOf(mmax),1).toLocaleDateString(LOC,{month:'long'})),
+    s:`${mmax} séance${mmax>1?'s':''}`});
+  if(Y.topE.length)C.push({t:'h',k:'Ton exercice de l\'année',v:ex(Y.topE[0][0]).name,s:`${Y.topE[0][1]} fois`,
+    list:Y.topE.slice(1,5).map(([id,n])=>`<li><span>${esc(ex(id).name)}</span><em>${n}×</em></li>`).join('')});
+  if(Y.topM.length)C.push({t:'i',k:'Le muscle qui a le plus donné',v:Y.topM[0][0],s:`${Y.topM[0][1]} séries`});
+  if(Y.prs.length)C.push({t:'j',k:'Tu as battu',v:Y.prs.length,u:`record${Y.prs.length>1?'s':''}`,s:'de nouveaux sommets',num:1});
+  C.push({t:'k',k:String(y),v:'Rendez-vous',s:`en ${y+1}`,fin:1});
+
+  stN=C.length;stI=0;
+  const el=document.createElement('div');el.id='story';el.className='story';
+  el.innerHTML=`<div class="st-bars">${C.map(()=>'<i><b></b></i>').join('')}</div>
+    <button class="st-x" aria-label="Fermer">${icon('x')||'✕'}</button>
+    <div class="st-body"></div>
+    <div class="st-nav"><button class="st-tap" data-d="-1" aria-label="Précédent"></button><button class="st-tap" data-d="1" aria-label="Suivant"></button></div>`;
+  document.body.appendChild(el);document.body.classList.add('st-on');
+
+  const body=el.querySelector('.st-body'),bars=[...el.querySelectorAll('.st-bars b')];
+  const DUR=4200,red=!window.matchMedia||!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function show(i){
+    if(i<0)i=0;
+    if(i>=stN)return close();
+    stI=i;const c=C[i];
+    bars.forEach((b,j)=>{b.style.animation='none';b.style.width=j<i?'100%':'0'});
+    void bars[i].offsetWidth;
+    if(red)bars[i].style.animation=`stfill ${DUR}ms linear forwards`;else bars[i].style.width='100%';
+    body.className='st-body t'+c.t;
+    body.innerHTML=`<div class="st-card">
+      <span class="st-k">${esc(c.k)}</span>
+      <span class="st-v${c.num?' n':''}">${c.num?'0':esc(String(c.v))}</span>
+      ${c.u?`<span class="st-u">${esc(c.u)}</span>`:''}
+      ${c.s?`<span class="st-s">${esc(c.s)}</span>`:''}
+      ${c.list?`<ol class="st-list">${c.list}</ol>`:''}
+      ${c.fin?`<div class="st-end"><button class="btn btn-primary block" data-act="year-share:${y}">Partager mon image</button></div>`:''}
+    </div>`;
+    if(c.num)countUp(body.querySelector('.st-v'),+c.v,red);
+    clearTimeout(stT);if(!c.fin)stT=setTimeout(()=>show(stI+1),DUR);
+  }
+  /* un chiffre qui grimpe se regarde ; un chiffre posé se survole */
+  function countUp(node,to,anim){
+    if(!anim||to>1e7){node.textContent=fmtNum(to);return}
+    const t0=performance.now(),d=900;
+    (function step(t){const p=Math.min(1,(t-t0)/d),e=1-Math.pow(1-p,3);
+      node.textContent=fmtNum(Math.round(to*e));if(p<1)requestAnimationFrame(step)})(t0);
+  }
+  function close(){clearTimeout(stT);el.remove();document.body.classList.remove('st-on');document.removeEventListener('keydown',key)}
+  function key(e){if(e.key==='Escape')close();else if(e.key==='ArrowRight')show(stI+1);else if(e.key==='ArrowLeft')show(stI-1)}
+  el.querySelector('.st-x').onclick=close;
+  el.querySelectorAll('.st-tap').forEach(b=>b.onclick=()=>show(stI+(+b.dataset.d)));
+  document.addEventListener('keydown',key);
+  show(0);
+}
 /* Proposée une fois, à la bascule de l'année : décembre pour regarder en arrière,
    janvier pour ceux qui ouvrent l'appli après les fêtes. */
 function checkYearReport(){
@@ -1737,7 +1808,7 @@ function checkYearReport(){
   S.settings.lastYear=y;save();
   setTimeout(()=>{if(MODAL)return;openDlg({title:`Ta rétrospective ${y} est prête`,
     html:`<p class="dtext">${yearStats(y).n} séances, le poids total soulevé, tes records et ta régularité sur l'année.</p>`,
-    buttons:[{label:'La voir',kind:'primary',fn:()=>ACTS.year(y)},{label:'Plus tard',kind:'soft'}]})},1800);
+    buttons:[{label:'La voir',kind:'primary',fn:()=>yearStory(y)},{label:'Plus tard',kind:'soft'}]})},1800);
 }
 
 /* ================= Images hors connexion ================= */
