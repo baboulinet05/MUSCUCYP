@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='5.4';
+const APP_VERSION='5.5';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1357,11 +1357,21 @@ let FB=null,fbUser=null,fbTimer=null,fbBusy=false,fbPending=false,fbReady=null;
 const fbOn=()=>!!(fbUser&&S.settings.fbUid&&fbUser.uid===S.settings.fbUid);
 function fbFlag(v){try{v?localStorage.setItem('fonte-fb','1'):localStorage.removeItem('fonte-fb')}catch(e){}}
 function fbWanted(){try{return localStorage.getItem('fonte-fb')==='1'}catch(e){return false}}
-function fbLoad(){if(fbReady)return fbReady;const b=`https://www.gstatic.com/firebasejs/${FB_V}/`;
-  fbReady=Promise.all([import(b+'firebase-app.js'),import(b+'firebase-auth.js'),import(b+'firebase-firestore.js')]).then(([ap,au,fs])=>{const app=ap.initializeApp(FB_CFG);
+/* Deux hébergeurs plutôt qu'un seul : gstatic est parfois injoignable — filtrage DNS,
+   bloqueur de contenu, réseau d'entreprise — et la connexion Google devenait alors
+   impossible sans aucun recours. On réessaie ailleurs avant d'abandonner. */
+const FB_SRC=[`https://www.gstatic.com/firebasejs/${FB_V}/`,
+  `https://cdn.jsdelivr.net/npm/firebase@${FB_V}/`];
+async function fbMods(){let der;
+  for(const b of FB_SRC){
+    try{return await Promise.all([import(b+'firebase-app.js'),import(b+'firebase-auth.js'),import(b+'firebase-firestore.js')])}
+    catch(e){der=e}}
+  throw der||new Error('indisponible')}
+function fbLoad(){if(fbReady)return fbReady;
+  fbReady=fbMods().then(([ap,au,fs])=>{const app=ap.initializeApp(FB_CFG);
     FB={au,fs,A:au.getAuth(app),D:fs.getFirestore(app)};try{FB.A.languageCode='fr'}catch(e){}
     return new Promise(ok=>{let first=true;au.onAuthStateChanged(FB.A,u=>{fbUser=u||null;if(first){first=false;ok(FB)}if(ui.tab==='reglages')renderMain()})})})
-    .catch(e=>{fbReady=null;throw new Error('Impossible de joindre Google. Vérifie ta connexion internet.')});return fbReady}
+    .catch(e=>{fbReady=null;throw new Error('Impossible de joindre Google. Vérifie ta connexion, un bloqueur de publicités ou un filtrage DNS.')});return fbReady}
 const NATIVE_G=()=>!!(NATIVE&&CP.FirebaseAuthentication);
 async function fbNativeCred(){const r=await CP.FirebaseAuthentication.signInWithGoogle();const t=r&&r.credential&&r.credential.idToken;if(!t)throw new Error('Connexion Google annulée.');return FB.au.GoogleAuthProvider.credential(t)}
 /* Une étape peut rester bloquée sans jamais échouer (fenêtre Google qui ne revient pas vers l'appli,
@@ -1384,7 +1394,7 @@ function fbLoginErr(e){const b=document.querySelector('[data-act="fb-login"]');i
   openDlg({title:'Connexion impossible',html:`<p class="dtext">${esc(fbErr(e))}</p><p class="muted" style="font-size:12px">${esc((e&&e.code)||'')}</p>`,buttons:[{label:'OK',kind:'primary'}]})}
 function fbErr(e){const c=e&&e.code||'';if(/unauthorized-domain/.test(c))return'Ce site n\'est pas autorisé dans Firebase : ajoute baboulinet05.github.io dans Authentication → Paramètres → Domaines autorisés.';
   if(/operation-not-allowed/.test(c))return'La connexion Google n\'est pas activée dans Firebase (Authentication → Sign-in method → Google).';if(/permission-denied/.test(c))return'Firebase a refusé l\'accès : vérifie les règles Firestore.';
-  if(/delai-sdk/.test(c))return'Le SDK Google n\'a pas pu être chargé : l\'appli n\'arrive pas à joindre gstatic.com.';
+  if(/delai-sdk/.test(c))return'Le SDK Google n\'a pas pu être chargé : ni gstatic.com ni jsdelivr.net ne répondent. Un bloqueur de publicités, un filtrage DNS ou un VPN en est souvent la cause.';
   if(/delai-google/.test(c))return'La fenêtre Google ne revient pas vers l\'appli : le schéma d\'URL de retour n\'est pas reconnu.';
   if(/delai-firebase/.test(c))return'Google a répondu, mais Firebase n\'a pas validé la connexion.';
   if(/network/.test(c))return'Pas de connexion internet.';return(e&&e.message)||'Erreur inconnue.'}
