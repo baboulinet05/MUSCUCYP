@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='5.1';
+const APP_VERSION='5.2';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1843,6 +1843,7 @@ function yearStory(y){
     <div class="st-body"></div>
     <div class="st-nav"><button class="st-tap" data-d="-1" aria-label="Précédent"></button><button class="st-tap" data-d="1" aria-label="Suivant"></button></div>`;
   document.body.appendChild(el);document.body.classList.add('st-on');
+  try{if(typeof trDom==='function')trDom(el)}catch(e){}
 
   const body=el.querySelector('.st-body'),bars=[...el.querySelectorAll('.st-bars b')];
   const DUR=4200,red=!window.matchMedia||!matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1864,6 +1865,9 @@ function yearStory(y){
       ${c.html||''}
       ${c.fin?`<div class="st-end"><button class="btn btn-primary block" data-act="year-share:${y}">Partager mon image</button></div>`:''}
     </div>`;
+    /* la traduction passe d'ordinaire par un observateur, donc après coup : ici la carte
+       serait vue en français une fraction de seconde. On traduit à la construction. */
+    try{if(typeof trDom==='function')trDom(body)}catch(e){}
     if(c.num)countUp(body.querySelector('.st-v'),+c.v,red);
     clearTimeout(stT);if(!c.fin)stT=setTimeout(()=>show(stI+1),du);
   }

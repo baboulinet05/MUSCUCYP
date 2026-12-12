@@ -262,6 +262,11 @@ with sync_playwright() as p:
     pe.evaluate("ui.tab='reglages';renderMain()"); pe.wait_for_timeout(300)
     left = pe.evaluate(r"""(()=>{const o=[];const w=document.createTreeWalker(document.querySelector('#main'),NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(/[éèàçêû]|\b(les|des|une|tes|ton|avec|pour|dans)\b/i.test(n.data)&&!/Français|Carnet de fonte/.test(n.data))o.push(n.data.trim())}return o})()""")
     check('anglais : réglages sans français restant', not left, ' | '.join(left[:4]))
+    pe.evaluate("(()=>{ui.detail=[];renderDetail();yearStory(new Date().getFullYear())})()"); pe.wait_for_timeout(600)
+    sto = pe.evaluate("(()=>{const o=[];for(let i=0;i<13;i++){const b=document.querySelector('#story .st-card');if(b)o.push(b.textContent);const t=document.querySelectorAll('.st-tap')[1];if(t)t.click()}return o.join(' | ')})()")
+    reste = [m for m in ['Tu as soulevé','Certaines séances','Ton créneau','Semaines actives','Ton année'] if m in sto]
+    check('anglais : la rétrospective est traduite', not reste, (' / '.join(reste) + ' >>> ' + sto[:160]))
+    pe.evaluate("(()=>{const e=document.querySelector('.st-x');if(e)e.click()})()"); pe.wait_for_timeout(200)
     pe.evaluate("S.settings.lang='fr';save()"); pe.reload(); pe.wait_for_timeout(1200)
     check('langue forcée en français depuis les réglages', pe.evaluate("!EN") and pe.evaluate("ex('developpe-couche-barre').name") == 'Développé couché barre')
 
