@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='5.2';
+const APP_VERSION='5.3';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -749,6 +749,48 @@ function renderDetail(){const el=$('#detail');const d=ui.detail[ui.detail.length
   if(d.kind==='w'&&!S.history.some(w=>w.id===d.id)){ui.detail.pop();return renderDetail()}
   el.hidden=false;el.innerHTML=d.kind==='ex'?exDetailHTML(d.id):d.kind==='body'?bodyDetailHTML():d.kind==='meas'?measDetailHTML(d.id):d.kind==='records'?recordsHTML():d.kind==='programs'?programsHTML():d.kind==='month'?monthHTML(d.id):d.kind==='year'?yearHTML(d.id):d.kind==='onb'?onbHTML():d.kind==='warm'?warmHTML():d.kind==='rec'?recHTML():d.kind==='plan'?planHTML():d.kind==='badges'?badgesHTML():d.kind==='lb'?lbHTML():wDetailHTML(d.id);el.querySelector('.sheet-body').scrollTop=0}
 function slines(sets,type){let n=0;return`<div class="slist">${sets.map(s=>{const l=s.t==='n'?String(++n):s.t==='w'?'É':s.t==='d'?'D':'F';return`<div class="sline"><span class="l ${s.t}">${l}</span><span>${esc(setStr(s,type))}${s.rir!=null?` <em class="rir">RIR ${s.rir}</em>`:''}</span><span class="e">${type==='w'&&s.t!=='w'&&s.a&&s.b?'1RM ~'+Math.round(e1rm(s.a,s.b)):''}</span></div>`}).join('')}</div>`}
+/* Tendance et projection.
+ *
+ * Une barre de progression dit où on en est, pas si on y va. Une régression linéaire
+ * sur les dernières semaines répond à la seule question qui intéresse : à ce rythme,
+ * quand ? On ne l'affiche que si les points sont assez nombreux, assez étalés et
+ * assez alignés — sinon on annoncerait une date tirée du bruit.
+ */
+function trendOf(pts,semaines){
+  const a=Date.now()-(semaines||16)*7*864e5;
+  const P=pts.filter(p=>p.t>=a&&p.v>0).sort((x,y)=>x.t-y.t);
+  if(P.length<4)return null;
+  const S0=P[0].t,etal=(P[P.length-1].t-S0)/(7*864e5);
+  if(etal<3)return null;
+  const xs=P.map(p=>(p.t-S0)/(7*864e5)),ys=P.map(p=>p.v),n=P.length;
+  const mx=xs.reduce((s,v)=>s+v,0)/n,my=ys.reduce((s,v)=>s+v,0)/n;
+  let sxy=0,sxx=0,syy=0;
+  for(let i=0;i<n;i++){const dx=xs[i]-mx,dy=ys[i]-my;sxy+=dx*dy;sxx+=dx*dx;syy+=dy*dy}
+  if(!sxx||!syy)return null;
+  return{parSem:sxy/sxx,r2:(sxy*sxy)/(sxx*syy),n,etal,moy:my};
+}
+const TREND_R2=0.25;   /* en dessous, les points sont trop dispersés pour conclure */
+function trendHTML(pts,unit){
+  const T=trendOf(pts);if(!T||T.r2<TREND_R2)return'';
+  const sem=Math.round(T.etal),tot=T.parSem*T.etal;
+  const net=Math.abs(tot)>=Math.max(T.moy*0.02,0.5);
+  if(!net)return`<p class="trend">Stable sur les ${sem} dernières semaines.</p>`;
+  const up=tot>0;
+  return`<p class="trend ${up?'up':'down'}">${up?'En progression':'En recul'} :
+    ${up?'+':'−'}${fmt(Math.abs(T.parSem))} ${esc(unit)} par semaine sur les ${sem} dernières semaines.</p>`;
+}
+/* « à ce rythme, quand ? » — la projection reste prudente et dit quand elle ne sait pas. */
+function goalEta(id,pts){
+  const g=S.goals&&S.goals[id];if(!g)return'';
+  const b=bestFor(id);if(b>=g.v)return'';
+  const T=trendOf(pts);if(!T||T.r2<TREND_R2)return'';
+  if(T.parSem<=0)return`<p class="trend">Au rythme des dernières semaines, l'objectif ne se rapproche pas.</p>`;
+  const sem=(g.v-b)/T.parSem;
+  if(sem>78)return`<p class="trend">Au rythme des dernières semaines, l'objectif reste encore loin.</p>`;
+  const d=new Date(Date.now()+sem*7*864e5);
+  return`<p class="trend up">Au rythme des dernières semaines, objectif atteint vers
+    <b>${esc(d.toLocaleDateString(LOC,{month:'long',year:'numeric'}))}</b>.</p>`;
+}
 function chartSVG(pts,unit){
   if(pts.length<2)return`<p class="dtext" style="font-size:14px">Le graphique de progression apparaît après deux séances avec cet exercice.</p>`;
   const W=330,H=160,L=38,R=12,T=14,B=24;const vs=pts.map(p=>p.v);let lo=Math.min(...vs),hi=Math.max(...vs);if(lo===hi){lo-=1;hi+=1}const pad=(hi-lo)*.12;lo=Math.max(0,lo-pad);hi+=pad;
@@ -791,11 +833,11 @@ function exDetailHTML(id){const X=ex(id),T=X.type,ses=sessionsFor(id),all=ses.fl
     <div class="tags"><span class="tag">${esc(X.muscle)}</span><span class="tag">${esc(X.equip)}</span><span class="tag">${esc(TYPES[T].label)}</span>${X.custom?'<span class="tag">Perso</span>':''}</div>
     ${mediaHTML(X)}${videoHTML(X)}${S.settings.suggest?nextTargetHTML(id):''}
     ${howHTML(X)}
-    <section class="dsec">${S.goals[id]?goalBar(id):''}<button class="btn ${S.goals[id]?'btn-soft':'btn-primary'} block" data-act="goal-set:${id}">${icon('target')}${S.goals[id]?'Modifier l\'objectif':'Fixer un objectif'}</button></section>
+    <section class="dsec">${S.goals[id]?goalBar(id)+goalEta(id,pts):''}<button class="btn ${S.goals[id]?'btn-soft':'btn-primary'} block" data-act="goal-set:${id}">${icon('target')}${S.goals[id]?'Modifier l\'objectif':'Fixer un objectif'}</button></section>
     <div class="rec">${rec}</div>
     ${(p=>p?`<section class="plat-c"><b>Stagnation</b><p class="dtext">Pas de nouveau record depuis ${p.n} séances.${p.dl?` Fais une séance allégée à <b class="num">${fmt(p.dl)} kg</b> (−10 %), puis reprends ta progression normale.`:' Change de variante, de fourchette de reps ou de temps de repos pour relancer la progression.'} Vérifie aussi ton sommeil et ta récupération.</p></section>`:'')(plateauFor(id))}
     ${T==='w'&&all.length&&score('w',all)>0?(()=>{const m=score('w',all),inc=INC[X.equip]||2.5,r=v=>Math.max(0,Math.round(v/inc)*inc);return`<section class="card dsec"><span class="k">Charges estimées selon le nombre de reps</span><div class="pct">${[1,3,5,6,8,10,12,15].map(n=>`<div><span class="k">${n} rep${n>1?'s':''}</span><span class="v">${fmt(r(n<=1?m:m/(1+n/30)))}</span></div>`).join('')}</div><p class="dtext" style="font-size:13px">Calculé à partir de ton 1RM estimé (${Math.round(m)} kg). Ce sont des charges max : enlève 5 à 10 % pour garder 1 ou 2 reps en réserve.</p></section>`})():''}
-    <section class="card dsec"><span class="k">Progression · ${esc(unit)}</span>${chartSVG(pts,unit)}</section>
+    <section class="card dsec"><span class="k">Progression · ${esc(unit)}</span>${chartSVG(pts,unit)}${trendHTML(pts,unit)}</section>
     <section class="dsec"><h2>Historique</h2>${ses.length?ses.map(s=>`<div class="dex"><div class="dex-h"><span class="t" style="color:var(--fg)">${esc(cap(fmtDay(s.w.start)))}</span><span class="s">${esc(s.w.name)}</span></div>${slines(s.sets,T)}</div>`).join(''):'<p class="dtext">Tu n\'as pas encore fait cet exercice.</p>'}</section>
     ${X.custom?`<button class="btn btn-danger block" data-act="x-del:${X.id}">Supprimer cet exercice perso</button>`:''}
   </div></div>`}

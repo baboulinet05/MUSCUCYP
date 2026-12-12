@@ -154,6 +154,28 @@ with sync_playwright() as p:
     check('accueil vide : pas de rappel de sauvegarde sans donnees', 'Sauvegarde tes données' not in pv.content())
     pv.context.close()
 
+    print('Tendance et projection')
+    pt = page(OLD_SAVE)
+    pt.evaluate("""(()=>{closeDlg();
+      const D=864e5;S.history=[];
+      for(let i=11;i>=0;i--){const t=Date.now()-i*7*D;
+        S.history.push({id:'t'+i,name:'Push',start:t,end:t+3.6e6,
+          exercises:[{exId:'developpe-couche-barre',rest:120,
+            sets:[{t:'n',a:String(60+(11-i)*2),b:'8',done:true}]}],prs:[]})}
+      S.history.sort((a,b)=>b.start-a.start);
+      S.goals={'developpe-couche-barre':{v:120,type:'w'}};save();rebuildIndex()})()""")
+    pt.wait_for_timeout(200)
+    tr = pt.evaluate("(()=>{const pts=S.history.slice().reverse().map(w=>({t:w.start,v:+w.exercises[0].sets[0].a}));return trendOf(pts)})()")
+    check('tendance : pente et qualite de l ajustement calculees',
+          tr and tr['parSem'] > 1 and tr['r2'] > 0.9, str(tr))
+    pt.evaluate("(()=>{ui.detail=[];pushDetail({kind:'ex',id:'developpe-couche-barre'})})()"); pt.wait_for_timeout(500)
+    html = pt.content()
+    check('tendance : affichee sous le graphique', 'En progression' in html, '')
+    check('projection : date d atteinte de l objectif annoncee', 'objectif atteint vers' in html, '')
+    bruit = pt.evaluate("(()=>{const D=864e5,p=[];for(let i=0;i<8;i++)p.push({t:Date.now()-i*7*D,v:80+(i%2?14:-14)});const T=trendOf(p);return T?T.r2:null})()")
+    check('tendance : rien n est annonce sur des points disperses', bruit is None or bruit < 0.25, str(bruit))
+    pt.context.close()
+
     print('Rétrospective de l\'année')
     pr = page(OLD_SAVE)
     an = datetime.date.today().year

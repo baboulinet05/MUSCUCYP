@@ -563,3 +563,9 @@ body.st-on{overflow:hidden}
 @keyframes dqin{from{opacity:0;transform:scale(.2) rotate(-40deg)}}
 .st-body.tl::before{background:radial-gradient(120% 80% at 50% 10%,#36506E 0,#141E2C 55%,#0B0D0F 100%)}
 @media (prefers-reduced-motion:reduce){.dial .da,.dial .dn,.bd,.disq i{animation:none}}
+
+/* Tendance et projection : une phrase sous le graphique, jamais une promesse. */
+.trend{margin:10px 2px 2px;font-size:13.5px;line-height:1.5;color:var(--muted)}
+.trend.up{color:var(--ok,#55C985)}
+.trend.down{color:var(--muted)}
+.trend b{color:var(--fg)}
