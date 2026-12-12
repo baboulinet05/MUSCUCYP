@@ -32,7 +32,9 @@ jobs:
           mkdir -p lib/firebase
           for f in firebase-app firebase-auth firebase-firestore; do
             curl -fsS --retry 3 "https://www.gstatic.com/firebasejs/$V/$f.js" -o "lib/firebase/$f.js"
-            # ces fichiers sont des bundles autonomes : aucun import d'un autre domaine ne doit subsister
+            # ces bundles se référencent entre eux par leur adresse gstatic absolue :
+            # on la remplace par un chemin voisin, sinon ils repartiraient chercher gstatic
+            sed -i "s#https://www.gstatic.com/firebasejs/$V/#./#g" "lib/firebase/$f.js"
             if grep -qE "from *['\"]https?://" "lib/firebase/$f.js"; then
               echo "::error title=$f::le fichier importe depuis un autre domaine, il ne peut pas être hébergé tel quel"
               exit 1
