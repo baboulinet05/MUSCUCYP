@@ -1357,10 +1357,12 @@ let FB=null,fbUser=null,fbTimer=null,fbBusy=false,fbPending=false,fbReady=null;
 const fbOn=()=>!!(fbUser&&S.settings.fbUid&&fbUser.uid===S.settings.fbUid);
 function fbFlag(v){try{v?localStorage.setItem('fonte-fb','1'):localStorage.removeItem('fonte-fb')}catch(e){}}
 function fbWanted(){try{return localStorage.getItem('fonte-fb')==='1'}catch(e){return false}}
-/* Deux hébergeurs plutôt qu'un seul : gstatic est parfois injoignable — filtrage DNS,
-   bloqueur de contenu, réseau d'entreprise — et la connexion Google devenait alors
-   impossible sans aucun recours. On réessaie ailleurs avant d'abandonner. */
-const FB_SRC=[`https://www.gstatic.com/firebasejs/${FB_V}/`,
+/* Le SDK est d'abord cherché chez nous : une appli installée n'arrive pas toujours à
+   charger un module servi par un autre domaine, et un filtrage DNS ou un bloqueur
+   suffisait à rendre la connexion Google impossible. Les deux hébergeurs publics
+   restent en secours, le temps que lib/firebase soit en place. */
+const FB_SRC=[`./lib/firebase/`,
+  `https://www.gstatic.com/firebasejs/${FB_V}/`,
   `https://cdn.jsdelivr.net/npm/firebase@${FB_V}/`];
 async function fbMods(){let der;
   for(const b of FB_SRC){

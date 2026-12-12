@@ -1,0 +1,54 @@
+name: Héberger le SDK Firebase
+# Télécharge les trois fichiers du SDK Firebase et les dépose dans lib/firebase/.
+#
+# Pourquoi : l'appli les chargeait depuis gstatic.com. Quand ce domaine est injoignable
+# — filtrage DNS, bloqueur, ou simplement une appli installée qui n'arrive pas à charger
+# un module d'un autre domaine — la connexion Google devenait impossible, sans recours.
+# Servis depuis le même domaine que l'appli, ces soucis disparaissent, et le cache hors
+# ligne les garde avec le reste.
+#
+# À relancer à la main quand on change la version du SDK dans js/app.js.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version du SDK Firebase (doit correspondre à FB_V dans js/app.js)"
+        default: "13.1.0"
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Télécharger
+        run: |
+          V="${{ inputs.version }}"
+          # la version doit correspondre à celle que le code attend, sinon l'API diffère
+          ATTENDU=$(grep -oP "FB_V='\K[0-9.]+" js/app.js)
+          if [ "$V" != "$ATTENDU" ]; then
+            echo "::error title=Version::js/app.js attend $ATTENDU, pas $V."
+            exit 1
+          fi
+          mkdir -p lib/firebase
+          for f in firebase-app firebase-auth firebase-firestore; do
+            curl -fsS --retry 3 "https://www.gstatic.com/firebasejs/$V/$f.js" -o "lib/firebase/$f.js"
+            # ces fichiers sont des bundles autonomes : aucun import d'un autre domaine ne doit subsister
+            if grep -qE "from *['\"]https?://" "lib/firebase/$f.js"; then
+              echo "::error title=$f::le fichier importe depuis un autre domaine, il ne peut pas être hébergé tel quel"
+              exit 1
+            fi
+            echo "$f : $(du -h lib/firebase/$f.js | cut -f1)"
+          done
+          echo "$V" > lib/firebase/VERSION
+      - name: Publier
+        run: |
+          git config user.name "CI"
+          git config user.email "ci@carnetdefonte"
+          git add lib/firebase
+          git diff --cached --quiet && { echo "::notice title=SDK::déjà à jour"; exit 0; }
+          git commit -qm "SDK Firebase ${{ inputs.version }} heberge avec l'appli
+
+          Charge depuis le meme domaine que l'appli : plus de dependance a gstatic.com,
+          et le cache hors ligne le garde avec le reste."
+          git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:${{ github.ref_name }}
+          echo "::notice title=SDK::lib/firebase mis à jour"
