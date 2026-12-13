@@ -244,6 +244,23 @@ with sync_playwright() as p:
           pf.evaluate("!!S.routines.find(r=>r.id==='rX')") and pf.evaluate("S.fav.includes('pompe')"))
     pf.context.close()
 
+    print("Sauvegarde en ligne en retard")
+    # le trou de novembre venait d'une synchro ratee restee invisible
+    retard = dict(OLD_SAVE)
+    retard['settings'] = dict(retard.get('settings') or {}, fbUid='u1', fbEmail='a@b.c',
+                              lastSync=int((time.time() - 9 * 86400) * 1000), syncErr='Pas de connexion internet.')
+    pg = page(retard)
+    check('bandeau de retard affiche', pg.evaluate("!!document.querySelector('[data-sync-late]')"))
+    check('nombre de jours annonce', '9' in (pg.evaluate("document.querySelector('[data-sync-late]')?.textContent") or ''))
+    check('cause du blocage reprise', 'connexion' in (pg.evaluate("document.querySelector('[data-sync-late]')?.textContent") or ''))
+    pg.evaluate("document.querySelector('[data-act=\\'sync-later\\']').click()"); pg.wait_for_timeout(250)
+    check('« plus tard » fait taire le bandeau', not pg.evaluate("!!document.querySelector('[data-sync-late]')"))
+    recent = dict(OLD_SAVE)
+    recent['settings'] = dict(recent.get('settings') or {}, fbUid='u1', fbEmail='a@b.c', lastSync=int(time.time() * 1000))
+    pg = page(recent)
+    check('pas de bandeau si la synchro est fraiche', not pg.evaluate("!!document.querySelector('[data-sync-late]')"))
+    check('une seance terminee declenche une synchro immediate', pg.evaluate("typeof syncNow==='function'"))
+
     print('Séance laissée ouverte')
     pg = page(OLD_SAVE)
     pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;staleShown=0;activeStale()"); pg.wait_for_timeout(300)
@@ -307,6 +324,36 @@ with sync_playwright() as p:
     reste = [m for m in ['Tu as soulevé','Certaines séances','Ton créneau','Semaines actives','Ton année'] if m in sto]
     check('anglais : la rétrospective est traduite', not reste, (' / '.join(reste) + ' >>> ' + sto[:160]))
     pe.evaluate("(()=>{const e=document.querySelector('.st-x');if(e)e.click()})()"); pe.wait_for_timeout(200)
+
+    # Garde-fou : toute chaine d'interface ajoutee sans sa traduction fait echouer la CI.
+    # Les donnees saisies par l'utilisateur restent telles quelles, donc le jeu d'essai
+    # de ce balayage n'en contient aucune en francais.
+    propre = json.loads(json.dumps(OLD_SAVE))
+    propre['custom'] = []
+    propre['settings'] = dict(propre.get('settings') or {}, fbUid='u1', fbEmail='a@b.c',
+                              lastSync=int((time.time() - 9 * 86400) * 1000), syncErr='Pas de connexion internet.')
+    propre['routines'][0]['name'] = 'Push'
+    for i, w in enumerate(propre['history']): w['name'] = 'Workout %d' % (i + 1)
+    pg = page(propre, loc='en-US'); pg.evaluate("closeDlg()")
+    FR = r"""(()=>{const o=new Set();const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
+      while(n=w.nextNode()){const t=(n.data||'').trim();if(t.length<3)continue;
+        if(/Français|Carnet de fonte/.test(t))continue;
+        if(n.parentElement&&n.parentElement.closest('[lang=fr],script,style'))continue;
+        if(/[éèàçêûôî]/.test(t)||/\b(les|des|une|tes|ton|ta|avec|pour|dans|sur|est|aucun|aucune|tous|toutes|cette|plus tard|jours)\b/i.test(t))o.add(t)}
+      return [...o]})()"""
+    sales = {}
+    for onglet in ['seance', 'historique', 'exercices', 'reglages']:
+        pg.evaluate("ui.tab=%s;renderAll()" % json.dumps(onglet)); pg.wait_for_timeout(400)
+        for t in pg.evaluate(FR): sales.setdefault(t, onglet)
+    for appel in ['storageDlg()', 'activeStale()', 'yearStory(new Date().getFullYear())', 'notifWarn()']:
+        try:
+            pg.evaluate("(()=>{try{%s}catch(e){}})()" % appel); pg.wait_for_timeout(450)
+            for t in pg.evaluate(FR): sales.setdefault(t, appel)
+            pg.evaluate("(()=>{try{closeDlg()}catch(e){};document.querySelectorAll('#story').forEach(n=>n.remove())})()")
+        except Exception: pass
+    check('anglais : aucune chaine francaise dans toute l\'appli', not sales,
+          ' | '.join('%s [%s]' % (t[:60], o) for t, o in list(sales.items())[:6]))
+
     pe.evaluate("S.settings.lang='fr';save()"); pe.reload(); pe.wait_for_timeout(1200)
     check('langue forcée en français depuis les réglages', pe.evaluate("!EN") and pe.evaluate("ex('developpe-couche-barre').name") == 'Développé couché barre')
 

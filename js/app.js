@@ -138,7 +138,7 @@ function exampleRoutines(){
     R('Legs · exemple',[['Squat barre haute',4],['Soulevé de terre roumain barre',3],['Presse à cuisses',3],['Leg curl assis',3],['Mollets debout machine',4]])
   ];
 }
-const defaultSettings=()=>({deloadUntil:0,deloadLast:0,deloadSnooze:0,onboarded:0,profile:null,fbUid:'',fbEmail:'',fbName:'',lbFb:false,accent:'rouge',lastReport:'',lbGist:'',lbName:'',showRare:false,mediaOffline:0,theme:'auto',gistId:'',ghLogin:'',lastSync:0,rest:90,sound:true,weekGoal:0,suggest:true,repLo:8,repHi:12,lastExport:0,backupSnooze:0});
+const defaultSettings=()=>({deloadUntil:0,deloadLast:0,deloadSnooze:0,onboarded:0,profile:null,fbUid:'',fbEmail:'',fbName:'',lbFb:false,accent:'rouge',lastReport:'',lbGist:'',lbName:'',showRare:false,mediaOffline:0,theme:'auto',gistId:'',ghLogin:'',lastSync:0,rest:90,sound:true,weekGoal:0,suggest:true,repLo:8,repHi:12,lastExport:0,backupSnooze:0,syncFail:0,syncErr:'',syncNag:0});
 const defaultState=()=>({v:1,settings:defaultSettings(),fav:[],friends:[],plan:{},vids:{},custom:[],routines:exampleRoutines(),history:[],active:null,body:[],goals:{},measures:[]});
 function load(){let r=null;try{r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(d&&Array.isArray(d.history))return{...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}}}}catch(e){}
   if(r)try{localStorage.setItem(KEY+'-illisible-'+Date.now(),r)}catch(e){}return null}
@@ -502,6 +502,7 @@ function seanceView(){
     <div class="mini"><span class="k">Cette semaine</span><span class="v">${S.settings.weekGoal?`${thisWeek.length} / ${S.settings.weekGoal} séances`:`${thisWeek.length} séance${thisWeek.length>1?'s':''}`}</span>${S.settings.weekGoal?`<span class="wkbar" aria-hidden="true">${Array.from({length:S.settings.weekGoal},(_,i)=>`<i class="${i<thisWeek.length?'on':''}"></i>`).join('')}</span>`:''}</div>
     <div class="mini"><span class="k">Volume semaine</span><span class="v">${fmtVol(thisWeek.reduce((a,w)=>a+wVolume(w),0))}</span></div>
   </div>`:`<div class="hello"><b>Première séance</b><span>Démarre une séance vide et ajoute tes exercices au fur et à mesure, ou crée une routine pour les retrouver d'un seul coup la prochaine fois.</span></div>`}
+  ${syncLate()?`<div class="bkp" data-sync-late="1"><p><b>Sauvegarde en ligne en retard</b>Rien n'est parti sur ton compte Google depuis <b>${syncLate()} jours</b>. ${S.settings.syncErr?esc(S.settings.syncErr)+' ':''}Tes séances ne sont que sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="sync-retry">Réessayer</button><button class="btn btn-soft sm" data-act="sync-later">Plus tard</button></div></div>`:''}
   ${backupDue()?`<div class="bkp"><p><b>Sauvegarde tes données</b>${S.settings.lastExport?`Dernier export il y a ${Math.floor((Date.now()-S.settings.lastExport)/864e5)} jours.`:'Tu n\'as encore jamais exporté.'} Tout est stocké sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="export">Exporter</button><button class="btn btn-soft sm" data-act="bkp-later">Plus tard</button></div></div>`:''}
   ${S.active?'':`<button class="btn btn-primary block lg" data-act="start-empty">${icon('plus')}Démarrer une séance vide</button>`}
   ${S.active?`<button class="btn btn-primary block lg" data-act="resume">${icon('play')}Reprendre la séance en cours</button>`:''}
@@ -708,7 +709,7 @@ function commit(includeFilled){const A=S.active;
   if(!rec.exercises.length){discardWorkout();flash('Aucune série valide : séance non enregistrée');return}
   rec.goalsHit=Object.keys(S.goals||{}).filter(id=>rec.exercises.some(e=>e.exId===id)&&bestFor(id)<S.goals[id].v);
   rec.prs=computePRs(rec);S.history.unshift(rec);S.history.sort((a,b)=>b.start-a.start);rec.goalsHit=rec.goalsHit.filter(id=>bestFor(id)>=S.goals[id].v);
-  S.active=null;ui.editorOpen=false;ui.picker=null;save();wake(false);ui.tab='historique';renderAll();summaryDlg(rec);checkBadges();restSync();widgetSync();setTimeout(askReview,4000);setTimeout(bkDaily,1500);setTimeout(lbPublish,2000)}
+  S.active=null;ui.editorOpen=false;ui.picker=null;save();wake(false);ui.tab='historique';renderAll();summaryDlg(rec);checkBadges();restSync();widgetSync();setTimeout(askReview,4000);setTimeout(bkDaily,1500);setTimeout(lbPublish,2000);syncNow()}
 function discardWorkout(){S.active=null;ui.editorOpen=false;ui.picker=null;save();wake(false);renderAll();restSync()}
 function summaryDlg(rec){const n=rec.prs.length;
   const hasR=rec.routineId&&S.routines.some(r=>r.id===rec.routineId);
@@ -1032,6 +1033,8 @@ const ACTS={
   'fb-delete'(){confirmDlg('Supprimer ton compte ?','Ta sauvegarde en ligne et ton profil du classement seront définitivement supprimés. Tes séances restent sur ce téléphone.','Supprimer définitivement',()=>fbDeleteAccount())},
   'fb-off'(){confirmDlg('Se déconnecter de Google ?','Ta sauvegarde reste sur ton compte. Ce téléphone arrêtera simplement de se synchroniser.','Se déconnecter',()=>fbSignOut())},
   'cloud-push'(){cloudPush(true)},
+  'sync-retry'(){flash('Envoi en cours…');fbPush('flash')},
+  'sync-later'(){S.settings.syncNag=Date.now()+2*864e5;save();renderMain()},
   'cloud-pull'(){openDlg({title:'Récupérer depuis le cloud ?',html:'<p class="dtext">Les données de ce téléphone seront remplacées par ta dernière sauvegarde GitHub.</p>',buttons:[{label:'Récupérer',kind:'danger',fn:async()=>{try{const d=await cloudRead(S.settings.gistId);applyCloud(d);flash('Données récupérées')}catch(e){openDlg({title:'Échec',html:`<p class="dtext">${esc(e.message)}</p>`,buttons:[{label:'OK',kind:'primary'}]})}}},{label:'Annuler',kind:'soft'}]})},
   'cloud-off'(){confirmDlg('Déconnecter GitHub ?','La sauvegarde reste sur ton GitHub. Ce téléphone arrêtera simplement de se synchroniser.','Déconnecter',()=>{setGhToken('');S.settings.gistId='';S.settings.ghLogin='';save();renderMain()})},
   'bkp-later'(){S.settings.backupSnooze=Date.now()+3*864e5;save();renderMain()},
@@ -1415,8 +1418,11 @@ async function fbPush(manual){if(!fbOn())return;if(manual==='force')fbConflictSh
     const cloudN=meta.exists()?(meta.data().sessions||0):0,locN=S.history.length;if(manual!=='force'&&cloudN>0&&(locN===0||(cloudN-locN>=3&&locN<cloudN/2))){fbBusy=false;fbPending=false;return fbConflict(cloudN)}
     const bt=fs.writeBatch(D);parts.forEach((p,i)=>bt.set(fs.doc(D,'users',uid,'chunks',String(i)),{d:p}));for(let i=parts.length;i<oldN;i++)bt.delete(fs.doc(D,'users',uid,'chunks',String(i)));
     bt.set(fs.doc(D,'users',uid),{n:parts.length,saved:Date.now(),ver:APP_VERSION,sessions:S.history.length});await bt.commit();
-    S.settings.lastSync=Date.now();S.settings.lastExport=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(manual===true&&ui.tab==='reglages')renderMain();if(manual==='flash')flash('Sauvegardé sur ton compte Google')}
-  catch(e){if(manual)openDlg({title:'Sauvegarde impossible',html:`<p class="dtext">${esc(fbErr(e))}</p>`,buttons:[{label:'OK',kind:'primary'}]})}
+    S.settings.lastSync=Date.now();S.settings.lastExport=Date.now();S.settings.syncFail=0;S.settings.syncErr='';try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(manual===true&&ui.tab==='reglages')renderMain();if(manual==='flash')flash('Sauvegardé sur ton compte Google')}
+  /* une synchro ratée était invisible : c'est comme ça qu'un mois entier a pu ne jamais
+     partir. On garde la trace de l'échec pour pouvoir prévenir au bout de quelques jours. */
+  catch(e){S.settings.syncFail=Date.now();S.settings.syncErr=fbErr(e);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e2){}
+    if(manual)openDlg({title:'Sauvegarde impossible',html:`<p class="dtext">${esc(fbErr(e))}</p>`,buttons:[{label:'OK',kind:'primary'}]})}
   finally{fbBusy=false;if(fbPending){fbPending=false;fbTimer=setTimeout(()=>fbPush(),3000)}}}
 let fbConflictShown=false;
 function fbConflict(cloudN){if(fbConflictShown)return;fbConflictShown=true;const n=S.history.length;
@@ -2138,6 +2144,17 @@ async function gh(path,opt={}){const r=await fetch(GH_API+path,{...opt,headers:{
   if(r.status===401)throw new Error('Jeton refusé par GitHub : vérifie-le ou crée-en un nouveau.');if(r.status===403||r.status===404)throw new Error('Ce jeton n\'a pas le droit « gist ». Recrée-le en cochant « gist ».');if(!r.ok)throw new Error('GitHub a répondu une erreur ('+r.status+'). Réessaie plus tard.');return r.status===204?null:r.json()}
 function cloudPayload(){const c=JSON.parse(JSON.stringify(S));c.active=null;return JSON.stringify({app:'carnet-fonte',saved:Date.now(),data:c})}
 let cloudTimer=null,cloudBusy=false,cloudPending=false;
+/* Après une séance, on ne compte pas sur la temporisation de 15 s : si l'appli est
+   fermée avant, la séance ne part jamais. On envoie tout de suite. */
+function syncNow(){try{clearTimeout(fbTimer)}catch(e){}try{clearTimeout(cloudTimer)}catch(e){}
+  try{if(fbOn())fbPush()}catch(e){}
+  try{if(ghToken()&&S.settings.gistId)cloudPush()}catch(e){}}
+/* Prévenir quand rien n'est parti depuis plusieurs jours alors que le compte est connecté. */
+const SYNC_RETARD=3*864e5;
+/* on se fie au compte enregistré, pas à une session vivante : une session Google
+   expirée est précisément une des raisons pour lesquelles plus rien ne part. */
+function syncLate(){if(!S.settings.fbUid)return 0;const st=S.settings;if(!st.lastSync)return 0;if(st.syncNag&&Date.now()<st.syncNag)return 0;
+  const d=Date.now()-st.lastSync;return d>SYNC_RETARD?Math.floor(d/864e5):0}
 function cloudDirty(){if(fbOn()){clearTimeout(fbTimer);fbTimer=setTimeout(()=>fbPush(),15000)}if(!ghToken()||!S.settings.gistId)return;clearTimeout(cloudTimer);cloudTimer=setTimeout(()=>cloudPush(),15000)}
 async function cloudPush(manual){if(!ghToken()||!S.settings.gistId)return;if(cloudBusy){cloudPending=true;return}cloudBusy=true;clearTimeout(cloudTimer);
   try{await gh('/gists/'+S.settings.gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:cloudPayload()}}})});S.settings.lastSync=Date.now();S.settings.lastExport=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(manual)flash('Sauvegardé dans le cloud');if(ui.tab==='reglages')renderMain()}
