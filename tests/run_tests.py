@@ -285,6 +285,23 @@ with sync_playwright() as p:
     check('la seance recuperee est la bonne', pg.evaluate("S.history.some(w=>w.id==='wIDB')"))
     pg.context.close()
 
+    print("SDK en script classique (appli installee iPhone)")
+    # WKWebView n'arrive pas a charger un module ES servi par capacitor:// : l'import
+    # reste muet. Le SDK doit donc rester chargeable par une balise <script> classique.
+    ctx2 = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', locale='fr-FR')
+    for motif in ['**://www.gstatic.com/**', '**://cdn.jsdelivr.net/**', '**/lib/firebase/firebase-app.js']:
+        ctx2.route(motif, lambda r: r.abort())
+    pg = ctx2.new_page(); pg.goto(URL); pg.wait_for_timeout(1800)
+    g = pg.evaluate("""(async()=>{try{const g=await fbClassique();
+      return (typeof g.auth.getAuth)+'/'+(typeof g.firestore.doc)+'/'+(typeof g.app.initializeApp)}
+      catch(e){return 'ECHEC '+e.message}})()""")
+    check('le SDK se charge en script classique', g == 'function/function/function', g)
+    ok2 = pg.evaluate("(async()=>{try{const F=await fbLoad();return !!(F.A&&F.D)}catch(e){return false}})()")
+    check('modules ES tous coupes : la connexion reste possible', ok2)
+    check('le journal nomme la source qui a repondu',
+          any('script classique : ok' in x for x in (pg.evaluate("FB_LOG") or [])))
+    ctx2.close()
+
     print('Séance laissée ouverte')
     pg = page(OLD_SAVE)
     pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;staleShown=0;activeStale()"); pg.wait_for_timeout(300)

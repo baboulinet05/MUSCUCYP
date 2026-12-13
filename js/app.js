@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='5.8';
+const APP_VERSION='5.9';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1412,11 +1412,26 @@ const FB_SRC=[FB_LOCAL,
    tentee ni pourquoi elle avait lache, et le diagnostic tournait en rond. */
 let FB_LOG=[];
 const fbNom=b=>b===FB_LOCAL?'copie locale':(b.split('/')[2]||b);
+/* WKWebView n'arrive pas a charger un module ES servi par le schema capacitor:// :
+   l'import ne renvoie jamais rien, meme pas une erreur. L'appli installee charge donc
+   d'abord le SDK en script classique, qui lui passe sans probleme. */
+const FB_CLASSIQUE=new URL('lib/firebase/firebase-classique.js',document.baseURI).href;
+function fbClassique(){return new Promise((ok,ko)=>{
+  if(globalThis.FBSDK)return ok(globalThis.FBSDK);
+  const e=document.createElement('script');e.src=FB_CLASSIQUE;
+  e.onload=()=>globalThis.FBSDK?ok(globalThis.FBSDK):ko(new Error('script charge mais FBSDK absent'));
+  e.onerror=()=>ko(new Error('script introuvable'));document.head.appendChild(e)})}
+/* Une source qui reste muette bloquerait tout le budget : on borne chacune. */
+const fbBorne=(p,ms)=>Promise.race([p,new Promise((_,ko)=>setTimeout(()=>ko(new Error('aucune reponse en '+ms+' ms')),ms))]);
 async function fbMods(){let der;FB_LOG=[];
-  for(const b of FB_SRC){const t0=Date.now();
-    try{const m=await Promise.all([import(b+'firebase-app.js'),import(b+'firebase-auth.js'),import(b+'firebase-firestore.js')]);
-      FB_LOG.push(fbNom(b)+' : ok en '+(Date.now()-t0)+' ms');return m}
-    catch(e){der=e;FB_LOG.push(fbNom(b)+' : '+((e&&e.message)||'echec').slice(0,90))}}
+  const essais=[{nom:'script classique',go:()=>fbClassique().then(g=>[g.app,g.auth,g.firestore])}];
+  for(const b of FB_SRC)essais.push({nom:fbNom(b),go:()=>Promise.all([import(b+'firebase-app.js'),import(b+'firebase-auth.js'),import(b+'firebase-firestore.js')])});
+  /* sur le web les modules marchent tres bien : on garde l'ordre d'origine et le script
+     classique ne sert que de dernier recours. */
+  if(!NATIVE)essais.push(essais.shift());
+  for(const it of essais){const t0=Date.now();
+    try{const m=await fbBorne(it.go(),8000);FB_LOG.push(it.nom+' : ok en '+(Date.now()-t0)+' ms');return m}
+    catch(e){der=e;FB_LOG.push(it.nom+' : '+((e&&e.message)||'echec').slice(0,90))}}
   throw der||new Error('indisponible')}
 function fbLoad(){if(fbReady)return fbReady;
   fbReady=fbMods().then(([ap,au,fs])=>{const app=ap.initializeApp(FB_CFG);
