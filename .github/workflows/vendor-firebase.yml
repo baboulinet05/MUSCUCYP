@@ -42,6 +42,34 @@ jobs:
             echo "$f : $(du -h lib/firebase/$f.js | cut -f1)"
           done
           echo "$V" > lib/firebase/VERSION
+      - name: Construire la version script classique
+        run: |
+          V="${{ inputs.version }}"
+          # WKWebView n'arrive pas a charger un module ES servi par le schema capacitor:// :
+          # l'import reste bloque sans jamais echouer. On fabrique donc en plus une version
+          # en script classique, que l'appli installee charge par une balise <script>.
+          mkdir -p /tmp/b && cd /tmp/b
+          npm init -y >/dev/null 2>&1
+          npm install --no-audit --no-fund "firebase@$V" esbuild >/dev/null 2>&1
+          cat > entree.js <<'JS'
+          import * as app from 'firebase/app';
+          import * as auth from 'firebase/auth';
+          import * as firestore from 'firebase/firestore';
+          globalThis.FBSDK = { app, auth, firestore };
+          JS
+          npx esbuild entree.js --bundle --format=iife --target=es2017             --outfile="$GITHUB_WORKSPACE/lib/firebase/firebase-classique.js" --log-level=warning
+          cd "$GITHUB_WORKSPACE"
+          # il ne doit plus rien rester a aller chercher ailleurs
+          if grep -qE "from *['\"]https?://|import\(" lib/firebase/firebase-classique.js; then
+            echo "::error title=classique::le bundle depend encore d'un chargement externe"
+            exit 1
+          fi
+          node -e "
+            const v=require('fs').readFileSync('lib/firebase/firebase-classique.js','utf8');
+            const g={};(new Function('globalThis',v))(g);
+            if(!g.FBSDK||!g.FBSDK.auth.getAuth||!g.FBSDK.firestore.doc)throw new Error('bundle incomplet');
+            console.log('bundle classique verifie : '+Math.round(v.length/1024)+' Ko');
+          "
       - name: Publier
         run: |
           git config user.name "CI"
