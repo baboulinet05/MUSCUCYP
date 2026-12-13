@@ -57,7 +57,7 @@ jobs:
           import * as firestore from 'firebase/firestore';
           globalThis.FBSDK = { app, auth, firestore };
           JS
-          npx esbuild entree.js --bundle --format=iife --target=es2017             --outfile="$GITHUB_WORKSPACE/lib/firebase/firebase-classique.js" --log-level=warning
+          npx esbuild entree.js --bundle --format=iife --target=es2017 --minify             --outfile="$GITHUB_WORKSPACE/lib/firebase/firebase-classique.js" --log-level=warning
           cd "$GITHUB_WORKSPACE"
           # il ne doit plus rien rester a aller chercher ailleurs
           # seul un chargement reseau est redhibitoire : un import() interne au bundle
