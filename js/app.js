@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='5.7';
+const APP_VERSION='5.8';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1408,10 +1408,15 @@ const FB_LOCAL=new URL('lib/firebase/',document.baseURI).href;
 const FB_SRC=[FB_LOCAL,
   `https://www.gstatic.com/firebasejs/${FB_V}/`,
   `https://cdn.jsdelivr.net/npm/firebase@${FB_V}/`];
-async function fbMods(){let der;
-  for(const b of FB_SRC){
-    try{return await Promise.all([import(b+'firebase-app.js'),import(b+'firebase-auth.js'),import(b+'firebase-firestore.js')])}
-    catch(e){der=e}}
+/* Journal du chargement : sans lui, un echec ne disait pas quelle source avait ete
+   tentee ni pourquoi elle avait lache, et le diagnostic tournait en rond. */
+let FB_LOG=[];
+const fbNom=b=>b===FB_LOCAL?'copie locale':(b.split('/')[2]||b);
+async function fbMods(){let der;FB_LOG=[];
+  for(const b of FB_SRC){const t0=Date.now();
+    try{const m=await Promise.all([import(b+'firebase-app.js'),import(b+'firebase-auth.js'),import(b+'firebase-firestore.js')]);
+      FB_LOG.push(fbNom(b)+' : ok en '+(Date.now()-t0)+' ms');return m}
+    catch(e){der=e;FB_LOG.push(fbNom(b)+' : '+((e&&e.message)||'echec').slice(0,90))}}
   throw der||new Error('indisponible')}
 function fbLoad(){if(fbReady)return fbReady;
   fbReady=fbMods().then(([ap,au,fs])=>{const app=ap.initializeApp(FB_CFG);
@@ -1437,10 +1442,10 @@ function fbPopup(){const p=new FB.au.GoogleAuthProvider();p.setCustomParameters(
     if(/popup-blocked/.test(e.code||''))return openDlg({title:'Fenêtre bloquée',html:'<p class="dtext">Ton téléphone a bloqué la fenêtre Google. Touche à nouveau le bouton.</p>',buttons:[{label:'Continuer avec Google',kind:'primary',fn:()=>{fbPopup()}},{label:'Annuler',kind:'soft'}]});
     fbLoginErr(e)})}
 function fbLoginErr(e){const b=document.querySelector('[data-act="fb-login"]');if(b){b.disabled=false;b.textContent='Se connecter avec Google'}renderMain();if(/popup-closed|cancelled-popup/.test(e&&e.code||''))return;
-  openDlg({title:'Connexion impossible',html:`<p class="dtext">${esc(fbErr(e))}</p><p class="muted" style="font-size:12px">${esc((e&&e.code)||'')}</p>`,buttons:[{label:'OK',kind:'primary'}]})}
+  openDlg({title:'Connexion impossible',html:`<p class="dtext" style="white-space:pre-line">${esc(fbErr(e))}</p><p class="muted" style="font-size:12px">${esc((e&&e.code)||'')}</p>`,buttons:[{label:'OK',kind:'primary'}]})}
 function fbErr(e){const c=e&&e.code||'';if(/unauthorized-domain/.test(c))return'Ce site n\'est pas autorisé dans Firebase : ajoute baboulinet05.github.io dans Authentication → Paramètres → Domaines autorisés.';
   if(/operation-not-allowed/.test(c))return'La connexion Google n\'est pas activée dans Firebase (Authentication → Sign-in method → Google).';if(/permission-denied/.test(c))return'Firebase a refusé l\'accès : vérifie les règles Firestore.';
-  if(/delai-sdk/.test(c))return'Le SDK Google n\'a pas pu être chargé : ni gstatic.com ni jsdelivr.net ne répondent. Un bloqueur de publicités, un filtrage DNS ou un VPN en est souvent la cause.';
+  if(/delai-sdk/.test(c))return'Le SDK Google n\'a pas pu être chargé.\n\nVersion '+APP_VERSION+(NATIVE?' (appli installée)':' (web)')+'\n'+(FB_LOG.length?FB_LOG.join('\n'):'aucune source n\'a répondu dans le temps imparti');
   if(/delai-google/.test(c))return'La fenêtre Google ne revient pas vers l\'appli : le schéma d\'URL de retour n\'est pas reconnu.';
   if(/delai-firebase/.test(c))return'Google a répondu, mais Firebase n\'a pas validé la connexion.';
   if(/network/.test(c))return'Pas de connexion internet.';return(e&&e.message)||'Erreur inconnue.'}
