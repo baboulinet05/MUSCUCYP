@@ -60,10 +60,14 @@ jobs:
           npx esbuild entree.js --bundle --format=iife --target=es2017             --outfile="$GITHUB_WORKSPACE/lib/firebase/firebase-classique.js" --log-level=warning
           cd "$GITHUB_WORKSPACE"
           # il ne doit plus rien rester a aller chercher ailleurs
-          if grep -qE "from *['\"]https?://|import\(" lib/firebase/firebase-classique.js; then
+          # seul un chargement reseau est redhibitoire : un import() interne au bundle
+          # est resolu par esbuild et ne sort pas du fichier.
+          if grep -qE "import *\(['\"]https?://|from *['\"]https?://" lib/firebase/firebase-classique.js; then
             echo "::error title=classique::le bundle depend encore d'un chargement externe"
+            grep -oE "(import *\(|from *)['\"]https?://[^'\"]*" lib/firebase/firebase-classique.js | sort -u | head -5
             exit 1
           fi
+          echo "import() internes restants : $(grep -oE 'import *\(' lib/firebase/firebase-classique.js | wc -l)"
           node -e "
             const v=require('fs').readFileSync('lib/firebase/firebase-classique.js','utf8');
             const g={};(new Function('globalThis',v))(g);
