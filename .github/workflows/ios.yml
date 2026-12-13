@@ -16,6 +16,8 @@ on:
   push:
     branches: [main, 'dev/**']
     paths: ['index.html', 'css/**', 'js/**', 'media/**', 'lib/**', 'mobile/**', '.github/workflows/ios.yml']
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: macos-15
@@ -155,3 +157,18 @@ jobs:
         with:
           name: ipa-iphone
           path: ${{ runner.temp }}/*.ipa
+
+      # Un artefact se telecharge toujours enferme dans un .zip, qu'il faut decompresser
+      # sur le telephone avant de pouvoir le donner a AltStore. Publie en release, le
+      # .ipa se telecharge tel quel, en une seule touche depuis Safari.
+      - name: Publier le .ipa en telechargement direct
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T="ipa-${{ steps.ver.outputs.name }}"
+          gh release delete "$T" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$T" "$RUNNER_TEMP"/*.ipa \
+            --title "Carnet de fonte ${{ steps.ver.outputs.name }} (iPhone)" \
+            --notes "A installer avec AltStore ou Sideloadly. Le .ipa se telecharge directement, sans decompression."
+          echo "::notice title=.ipa::https://github.com/${{ github.repository }}/releases/tag/$T"
