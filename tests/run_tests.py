@@ -261,6 +261,30 @@ with sync_playwright() as p:
     check('pas de bandeau si la synchro est fraiche', not pg.evaluate("!!document.querySelector('[data-sync-late]')"))
     check('une seance terminee declenche une synchro immediate', pg.evaluate("typeof syncNow==='function'"))
 
+    print("Stockage sans limite (IndexedDB)")
+    # localStorage est plafonne a ~5 Mo : au-dela il refusait d'enregistrer et la seance
+    # etait perdue. IndexedDB est desormais le stockage de reference.
+    pg = page(OLD_SAVE)
+    pg.wait_for_timeout(700)
+    enreg = pg.evaluate("""(async()=>{try{const db=await bkOpen();
+      return await new Promise(ok=>{const r=db.transaction('live').objectStore('live').get('S');
+        r.onsuccess=()=>ok(r.result?r.result.n:-1);r.onerror=()=>ok(-2)})}catch(e){return -3}})()""")
+    check('etat courant ecrit dans IndexedDB', enreg == len(OLD_SAVE['history']), 'n=%s' % enreg)
+
+    # localStorage sature : la seance doit quand meme survivre a un redemarrage
+    pg.evaluate("""(()=>{S.history.unshift({id:'wIDB',name:'Workout IDB',start:Date.now()-3600e3,end:Date.now(),
+        exercises:[{exId:'pompe',sets:[{t:'n',a:0,b:20}]}],prs:[]});
+      localStorage.setItem=()=>{throw new DOMException('quota','QuotaExceededError')};
+      save()})()""")
+    pg.wait_for_timeout(800)
+    avant = pg.evaluate("JSON.parse(localStorage.getItem('carnet-fonte-v1')).history.length")
+    check('le miroir localStorage est bien reste en arriere', avant == len(OLD_SAVE['history']), 'miroir=%s' % avant)
+    pg.reload(); pg.wait_for_timeout(1800); pg.evaluate("try{closeDlg()}catch(e){}")
+    apres = pg.evaluate("S.history.length")
+    check('seance recuperee depuis IndexedDB apres redemarrage', apres == len(OLD_SAVE['history']) + 1, 'apres=%s' % apres)
+    check('la seance recuperee est la bonne', pg.evaluate("S.history.some(w=>w.id==='wIDB')"))
+    pg.context.close()
+
     print('Séance laissée ouverte')
     pg = page(OLD_SAVE)
     pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;staleShown=0;activeStale()"); pg.wait_for_timeout(300)
@@ -345,7 +369,7 @@ with sync_playwright() as p:
     for onglet in ['seance', 'historique', 'exercices', 'reglages']:
         pg.evaluate("ui.tab=%s;renderAll()" % json.dumps(onglet)); pg.wait_for_timeout(400)
         for t in pg.evaluate(FR): sales.setdefault(t, onglet)
-    for appel in ['storageDlg()', 'activeStale()', 'yearStory(new Date().getFullYear())', 'notifWarn()']:
+    for appel in ['storageFull()', 'activeStale()', 'yearStory(new Date().getFullYear())', 'notifWarn()']:
         try:
             pg.evaluate("(()=>{try{%s}catch(e){}})()" % appel); pg.wait_for_timeout(450)
             for t in pg.evaluate(FR): sales.setdefault(t, appel)

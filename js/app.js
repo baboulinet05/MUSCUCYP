@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='5.6';
+const APP_VERSION='5.7';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -138,25 +138,63 @@ function exampleRoutines(){
     R('Legs · exemple',[['Squat barre haute',4],['Soulevé de terre roumain barre',3],['Presse à cuisses',3],['Leg curl assis',3],['Mollets debout machine',4]])
   ];
 }
-const defaultSettings=()=>({deloadUntil:0,deloadLast:0,deloadSnooze:0,onboarded:0,profile:null,fbUid:'',fbEmail:'',fbName:'',lbFb:false,accent:'rouge',lastReport:'',lbGist:'',lbName:'',showRare:false,mediaOffline:0,theme:'auto',gistId:'',ghLogin:'',lastSync:0,rest:90,sound:true,weekGoal:0,suggest:true,repLo:8,repHi:12,lastExport:0,backupSnooze:0,syncFail:0,syncErr:'',syncNag:0});
+const defaultSettings=()=>({deloadUntil:0,deloadLast:0,deloadSnooze:0,onboarded:0,profile:null,fbUid:'',fbEmail:'',fbName:'',lbFb:false,accent:'rouge',lastReport:'',lbGist:'',lbName:'',showRare:false,mediaOffline:0,theme:'auto',gistId:'',ghLogin:'',lastSync:0,rest:90,sound:true,weekGoal:0,suggest:true,repLo:8,repHi:12,savedAt:0,lastExport:0,backupSnooze:0,syncFail:0,syncErr:'',syncNag:0});
 const defaultState=()=>({v:1,settings:defaultSettings(),fav:[],friends:[],plan:{},vids:{},custom:[],routines:exampleRoutines(),history:[],active:null,body:[],goals:{},measures:[]});
 function load(){let r=null;try{r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(d&&Array.isArray(d.history))return{...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}}}}catch(e){}
   if(r)try{localStorage.setItem(KEY+'-illisible-'+Date.now(),r)}catch(e){}return null}
 let S=load()||defaultState();
+/* Fige l'horodatage tel que le miroir le portait au demarrage : un save() precoce le
+   bousculerait en memoire et idbAdopt() croirait le miroir a jour. */
+const BOOT_SAVED=(S.settings&&S.settings.savedAt)||0;
 let storageOK=true;
+/* localStorage est plafonne a environ 5 Mo : avec quelques annees d'historique, il finit
+   par refuser d'enregistrer. IndexedDB n'a pas cette limite, mais il est asynchrone, et
+   le demarrage de l'appli, lui, est synchrone. On garde donc localStorage comme miroir
+   pour un demarrage instantane, et IndexedDB comme stockage de reference : si le miroir
+   sature, les donnees sont quand meme la, et idbAdopt() les reprend au demarrage suivant. */
 function save(){if(S.active)S.active.last=Date.now();
-  try{localStorage.setItem(KEY,JSON.stringify(S));storageOK=true}catch(e){storageOK=false;try{storageFull()}catch(e2){}}
+  S.settings.savedAt=Date.now();
+  const txt=JSON.stringify(S);
+  try{localStorage.setItem(KEY,txt);storageOK=true}catch(e){storageOK=false;try{storageFull()}catch(e2){}}
+  idbWrite(txt,S.settings.savedAt);
   try{if(typeof widgetSync==='function')widgetSync()}catch(e){}try{if(typeof cloudDirty==='function')cloudDirty()}catch(e){}try{openSync()}catch(e){}}
 
 /* Le stockage du navigateur est plafonné (environ 5 Mo). On prévient avant la saturation :
    une fois la limite atteinte, plus aucune séance ne peut être enregistrée. */
-let fullWarn=0,nearWarn=0;
+let fullWarn=0,nearWarn=0,idbT=null,idbDer='',idbDerT=0,idbDerN=0,idbPret=false;
+function idbWrite(txt,t){idbDer=txt;clearTimeout(idbT);
+  /* on temporise : une serie validee declenche plusieurs save() d'affilee */
+  idbDerT=t;idbDerN=S.history.length;idbT=setTimeout(idbFlush,400)}
+async function idbFlush(){const v=idbDer,t=idbDerT,n=idbDerN;
+  /* Rien ne part avant qu'idbAdopt() ait tranche : au demarrage, un save() precoce
+     est construit sur le miroir, donc plus recent mais potentiellement plus pauvre
+     que la copie de reference — il l'ecraserait. */
+  if(!idbPret||!v)return;idbDer='';
+  try{const db=await bkOpen();await new Promise((ok,ko)=>{const tx=db.transaction('live','readwrite');
+    tx.objectStore('live').put({t,n,data:v},'S');tx.oncomplete=ok;tx.onerror=()=>ko(tx.error)})}catch(e){}}
+/* Au demarrage, si la copie IndexedDB est plus recente que le miroir, c'est que
+   localStorage a refuse une ecriture : on reprend la copie complete. */
+async function idbAdopt(){try{const db=await bkOpen();
+    const rec=await new Promise((ok,ko)=>{const r=db.transaction('live').objectStore('live').get('S');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
+    if(!rec||!rec.data)return;const vu=BOOT_SAVED;
+    if(rec.t<=vu)return;const d=JSON.parse(rec.data);if(!d||!Array.isArray(d.history))return;
+    const avant=S.history.length;
+    S={...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}};
+    rebuildIndex();applyTheme();renderAll();
+    const gagne=S.history.length-avant;
+    /* Une ecriture mise en attente avant la reprise est construite sur l'etat perime :
+       la laisser partir ecraserait la copie qu'on vient justement de recuperer. */
+    idbDer='';clearTimeout(idbT);
+    if(gagne>0)flash(`${gagne} séance${gagne>1?'s':''} récupérée${gagne>1?'s':''} du stockage local`);
+    idbPret=true;save();return}
+  catch(e){}
+  finally{idbPret=true;clearTimeout(idbT);idbT=setTimeout(idbFlush,50)}}
 function storageSize(){try{return (localStorage.getItem(KEY)||'').length}catch(e){return 0}}
 function storageDlg(title,html){openDlg({title,html,buttons:[{label:'Aller aux réglages',kind:'primary',fn:()=>{ui.tab='reglages';ui.editorOpen=false;renderAll()}},{label:'Plus tard',kind:'soft'}]})}
 function storageFull(){if(Date.now()-fullWarn<36e5)return;fullWarn=Date.now();
-  setTimeout(()=>storageDlg('Enregistrement impossible','<p class="derr">Le stockage de ton téléphone est plein : ta dernière modification n\'a pas pu être enregistrée.</p><p class="dtext">Exporte une sauvegarde maintenant, puis fais de la place en supprimant de vieilles séances.</p>'),60)}
+  setTimeout(()=>storageDlg('Stockage rapide plein','<p class="dtext">La mémoire rapide de ton téléphone est pleine. Tes données restent enregistrées, dans un stockage sans limite, et seront reprises au prochain démarrage.</p><p class="dtext">Pour être tranquille, exporte une sauvegarde et active la sauvegarde Google.</p>'),60)}
 function storageCheck(){const n=storageSize();if(n<4e6||MODAL||Date.now()-nearWarn<6048e5)return;nearWarn=Date.now();
-  storageDlg('Stockage bientôt plein',`<p class="dtext">Tes données occupent ${(n/1048576).toFixed(1)} Mo, pour une limite d'environ 5 Mo.</p><p class="dtext">Exporte une sauvegarde et active la sauvegarde Google : au-delà de la limite, plus rien ne pourra être enregistré.</p>`)}
+  storageDlg('Beaucoup de données',`<p class="dtext">Tes données occupent ${(n/1048576).toFixed(1)} Mo. Au-delà d'environ 5 Mo, l'appli bascule sur un stockage sans limite : rien n'est perdu, le démarrage est juste un peu plus lent.</p><p class="dtext">Une sauvegarde Google active reste la meilleure sécurité.</p>`)}
 
 /* Séance laissée ouverte : l'appli ne la clôture jamais à la place de l'utilisateur, elle la lui
    rappelle. Sans ça une séance oubliée reste ouverte indéfiniment et bloque la suivante. */
@@ -1501,7 +1539,9 @@ function deloadCardHTML(){if(S.active)return'';if(deloadOn()){const d=Math.ceil(
    Une copie est aussi faite juste avant une opération qui remplace les données. */
 const BK_DB='fonte-backups',BK_KEEP=7;
 const dayKey=(t=Date.now())=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
-function bkOpen(){return new Promise((ok,ko)=>{try{const r=indexedDB.open(BK_DB,1);r.onupgradeneeded=()=>r.result.createObjectStore('snap');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)}catch(e){ko(e)}})}
+function bkOpen(){return new Promise((ok,ko)=>{try{const r=indexedDB.open(BK_DB,2);r.onupgradeneeded=()=>{const db=r.result;
+    if(!db.objectStoreNames.contains('snap'))db.createObjectStore('snap');
+    if(!db.objectStoreNames.contains('live'))db.createObjectStore('live')};r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)}catch(e){ko(e)}})}
 async function bkAll(){try{const db=await bkOpen();return await new Promise(ok=>{const out=[];const c=db.transaction('snap').objectStore('snap').openCursor();c.onsuccess=()=>{const r=c.result;if(r){out.push({k:r.key,...r.value,data:undefined});r.continue()}else ok(out.sort((a,b)=>b.t-a.t))};c.onerror=()=>ok([])})}catch(e){return[]}}
 async function bkGet(k){const db=await bkOpen();return new Promise((ok,ko)=>{const r=db.transaction('snap').objectStore('snap').get(k);r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)})}
 async function bkSave(tag){if(!S.history.length&&!S.routines.length)return;try{const db=await bkOpen();const k=tag?dayKey()+' '+tag:dayKey();
@@ -2225,7 +2265,7 @@ if(S.active){ui.edMode='workout';ui.editorOpen=true}
 applyTheme();renderAll();save();
 setTimeout(()=>maybeInstallPrompt(),1200);
 if(MEDIA_MODE==='packs'){new MutationObserver(hydrate).observe(document.body,{childList:true,subtree:true});hydrate()}
-setTimeout(()=>{if(!location.hash&&onbShouldShow())onbStart()},250);setTimeout(checkShareLink,300);setTimeout(checkFriendLink,320);setTimeout(checkMonthReport,1200);setTimeout(checkYearReport,2200);setTimeout(()=>checkBadges(true),1500);setTimeout(bkDaily,4000);setTimeout(bkOfferEmpty,2500);setTimeout(activeStale,2800);setTimeout(storageCheck,5000);
+setTimeout(idbAdopt,180);setTimeout(()=>{if(!location.hash&&onbShouldShow())onbStart()},250);setTimeout(checkShareLink,300);setTimeout(checkFriendLink,320);setTimeout(checkMonthReport,1200);setTimeout(checkYearReport,2200);setTimeout(()=>checkBadges(true),1500);setTimeout(bkDaily,4000);setTimeout(bkOfferEmpty,2500);setTimeout(activeStale,2800);setTimeout(storageCheck,5000);
 /* l'appli installée n'est pas rechargée entre deux ouvertures : on revérifie au retour au premier plan */
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(()=>{activeStale();storageCheck()},700)});
 if('serviceWorker'in navigator&&!NATIVE&&document.querySelector('link[rel="manifest"]')){navigator.serviceWorker.register('sw.js').catch(()=>{})}
