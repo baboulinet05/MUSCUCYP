@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='5.9';
+const APP_VERSION='6.0';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1434,9 +1434,21 @@ async function fbMods(){let der;FB_LOG=[];
     catch(e){der=e;FB_LOG.push(it.nom+' : '+((e&&e.message)||'echec').slice(0,90))}}
   throw der||new Error('indisponible')}
 function fbLoad(){if(fbReady)return fbReady;
-  fbReady=fbMods().then(([ap,au,fs])=>{const app=ap.initializeApp(FB_CFG);
-    FB={au,fs,A:au.getAuth(app),D:fs.getFirestore(app)};try{FB.A.languageCode='fr'}catch(e){}
-    return new Promise(ok=>{let first=true;au.onAuthStateChanged(FB.A,u=>{fbUser=u||null;if(first){first=false;ok(FB)}if(ui.tab==='reglages')renderMain()})})})
+  fbReady=fbMods().then(([ap,au,fs])=>{const t0=Date.now();const app=ap.initializeApp(FB_CFG);
+    /* getAuth() choisit IndexedDB pour garder la session. Dans l'appli installee, sous le
+       schema capacitor://, cette initialisation peut ne jamais aboutir : onAuthStateChanged
+       ne se declenche alors jamais et la connexion reste bloquee. On impose donc le stockage
+       local, qui lui fonctionne, et on garde getAuth() sur le web ou il va tres bien. */
+    let A;
+    try{A=(NATIVE&&au.initializeAuth)?au.initializeAuth(app,{persistence:au.browserLocalPersistence}):au.getAuth(app)}
+    catch(e){A=au.getAuth(app)}
+    FB={au,fs,A,D:fs.getFirestore(app)};try{FB.A.languageCode='fr'}catch(e){}
+    /* Et quoi qu'il arrive, on n'attend pas indefiniment le premier etat d'authentification :
+       « pas connecte » est un etat normal, il ne doit pas empecher d'ouvrir la fenetre Google. */
+    return new Promise(ok=>{let first=true;
+      const fini=raison=>{if(!first)return;first=false;FB_LOG.push('auth : '+raison+' en '+(Date.now()-t0)+' ms');ok(FB)};
+      const t=setTimeout(()=>fini('pas d\'etat initial'),4000);
+      au.onAuthStateChanged(FB.A,u=>{fbUser=u||null;clearTimeout(t);fini('pret');if(ui.tab==='reglages')renderMain()})})})
     .catch(e=>{fbReady=null;throw new Error('Impossible de joindre Google. Vérifie ta connexion, un bloqueur de publicités ou un filtrage DNS.')});return fbReady}
 const NATIVE_G=()=>!!(NATIVE&&CP.FirebaseAuthentication);
 async function fbNativeCred(){const r=await CP.FirebaseAuthentication.signInWithGoogle();const t=r&&r.credential&&r.credential.idToken;if(!t)throw new Error('Connexion Google annulée.');return FB.au.GoogleAuthProvider.credential(t)}

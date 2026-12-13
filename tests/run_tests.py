@@ -302,6 +302,28 @@ with sync_playwright() as p:
           any('script classique : ok' in x for x in (pg.evaluate("FB_LOG") or [])))
     ctx2.close()
 
+    print("Etat d'authentification muet")
+    # Dans l'appli installee, l'initialisation de l'authentification pouvait ne jamais
+    # rendre la main : onAuthStateChanged ne se declenchait pas et la connexion restait
+    # bloquee 25 s. « Pas connecte » est un etat normal : ca ne doit plus bloquer.
+    MUET = MOCK['auth'].replace(
+        "export function onAuthStateChanged(a,cb){st.cbs.push(cb);setTimeout(()=>cb(st.user),5);return()=>{}}",
+        "export function onAuthStateChanged(){return()=>{}}")
+    assert 'setTimeout(()=>cb(st.user),5)' not in MUET, 'le simulacre muet n a pas ete applique'
+    ctx3 = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', locale='fr-FR')
+    for n, corps in {**MOCK, 'auth': MUET}.items():
+        ctx3.route('**/lib/firebase/firebase-%s.js' % n, fulfill(corps))
+        ctx3.route('https://www.gstatic.com/firebasejs/**/firebase-%s.js' % n, fulfill(corps))
+    pg = ctx3.new_page(); pg.goto(URL); pg.wait_for_timeout(1500)
+    t0 = time.time()
+    ok3 = pg.evaluate("(async()=>{try{const F=await fbLoad();return !!F.A}catch(e){return false}})()")
+    mis = time.time() - t0
+    check('la connexion reste possible sans etat initial', ok3)
+    check('et elle ne bloque pas 25 s', mis < 9, '%.1f s' % mis)
+    check('le journal explique pourquoi', any("pas d'etat initial" in x for x in (pg.evaluate("FB_LOG") or [])),
+          str(pg.evaluate("FB_LOG")))
+    ctx3.close()
+
     print('Séance laissée ouverte')
     pg = page(OLD_SAVE)
     pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;staleShown=0;activeStale()"); pg.wait_for_timeout(300)
