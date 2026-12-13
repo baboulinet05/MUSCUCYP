@@ -31,6 +31,18 @@ jobs:
         working-directory: mobile
         run: |
           npm install --no-audit --no-fund
+          # AGP 9 n'accepte plus proguard-android.txt : on bascule les plugins tiers
+          # qui le referencent encore vers la variante -optimize, equivalente ici.
+          node -e "
+            const fs=require('fs'),path=require('path');const touche=[];
+            (function marche(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){
+              const f=path.join(d,e.name);
+              if(e.isDirectory()){if(e.name!=='.git')marche(f)}
+              else if(e.name==='build.gradle'){const v=fs.readFileSync(f,'utf8');
+                if(v.includes(\"getDefaultProguardFile('proguard-android.txt')\")){
+                  fs.writeFileSync(f,v.split(\"proguard-android.txt\").join('proguard-android-optimize.txt'));touche.push(f)}}}})('node_modules');
+            console.log(touche.length?'proguard corrige : '+touche.join(', '):'proguard : rien a corriger');
+          "
           npm run sync
       - name: Clé de signature et Firebase (si configurés)
         id: secrets
