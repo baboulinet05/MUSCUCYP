@@ -17,7 +17,7 @@ p,li{color:var(--fg)}.muted{color:var(--muted)}
 <body>
 <main>
 <h1>Politique de confidentialité</h1>
-<p class="muted">Carnet de fonte · mise à jour le 26 octobre 2026 (v2)</p>
+<p class="muted">Carnet de fonte · mise à jour le 19 décembre 2026 (v6.5)</p>
 
 <h2>En bref</h2>
 <p>Carnet de fonte fonctionne sans compte : tant que tu ne te connectes pas, tout reste sur ton téléphone. Pas de publicité, pas de statistiques d'utilisation, pas de traceur, aucune donnée vendue. Seule l'appli Android envoie des rapports de plantage, que tu peux désactiver.</p>
@@ -30,13 +30,13 @@ p,li{color:var(--fg)}.muted{color:var(--muted)}
 <ul>
 <li><b>t'identifier</b> : ton adresse e-mail, ton nom et un identifiant de compte fournis par Google ;</li>
 <li><b>sauvegarder tes données</b> (les mêmes que celles du téléphone) afin de les retrouver sur un autre appareil. Seul ton compte peut les lire ;</li>
-<li><b>le classement entre potes</b>, seulement si tu l'actives : ton pseudo et des statistiques résumées (nombre de séances et volume de la semaine et du mois, semaines d'affilée, total de séances, 1RM estimés sur quatre mouvements). Ce profil est visible par les utilisateurs connectés qui ont ton code. Ton e-mail, ton poids et le détail de tes séances n'y figurent jamais.</li>
+<li><b>le classement entre potes</b>, seulement si tu l'actives : ton pseudo et des statistiques résumées (nombre de séances et volume de la semaine et du mois, semaines d'affilée, total de séances, 1RM estimés sur quatre mouvements). Avec Google, deux personnes doivent accepter le partage pour consulter leurs profils respectifs. Retirer un pote coupe cet accès. Le classement historique par Gist GitHub repose sur un profil public. Ton e-mail, ton poids et le détail de tes séances n'y figurent jamais.</li>
 </ul>
 <p>Les données sont stockées par Google Firebase (Google Ireland Ltd pour l'Europe), chiffrées pendant leur transfert, et soumises à la <a href="https://firebase.google.com/support/privacy">politique de confidentialité de Firebase</a>. Elles ne servent qu'au fonctionnement de l'appli. Base légale : ton consentement, que tu retires en te déconnectant ou en supprimant ton compte.</p>
 
 <h2>Autres options facultatives</h2>
 <ul>
-<li><b>Synchro GitHub</b> : avec ton propre jeton, tes données sont copiées dans un Gist privé de ton compte GitHub, soumis à la politique de confidentialité de GitHub.</li>
+<li><b>Synchro GitHub</b> : avec ton propre jeton, tes données sont copiées dans un Gist secret de ton compte GitHub, accessible à toute personne qui possède son lien, soumis à la politique de confidentialité de GitHub. Si tu choisis de migrer vers Google, le Gist reste sur GitHub et sa synchronisation est suspendue.</li>
 <li><b>Exporter</b> crée un fichier ou un texte que tu enregistres ou envoies toi-même.</li>
 <li><b>Partager une routine</b> crée un lien ou un QR code avec les exercices et les séries, sans tes charges.</li>
 <li><b>Vidéos de démo</b> : ouvrent YouTube dans ton navigateur, soumis aux règles de Google.</li>
@@ -49,7 +49,7 @@ p,li{color:var(--fg)}.muted{color:var(--muted)}
 <p>Si l'appli Android plante ou rencontre une erreur, un rapport technique est envoyé à Firebase Crashlytics (Google) : description de l'erreur, modèle du téléphone, version d'Android et de l'appli, et un identifiant d'installation aléatoire. Il ne contient ni tes séances, ni ton e-mail, ni ton nom, et sert uniquement à corriger les bugs (intérêt légitime). Tu peux le désactiver dans Réglages → Données → Envoyer les rapports de plantage. Les rapports sont conservés 90 jours.</p>
 
 <h2>Widget et invitations</h2>
-<p>Le widget d'écran d'accueil affiche ta séance du jour à partir des données du téléphone, sans rien envoyer. Quand tu ajoutes un pote au classement, ton pseudo est déposé dans sa liste d'invitations pour qu'il t'ajoute aussi ; il est effacé dès qu'il l'a lu ou si tu supprimes ton compte.</p>
+<p>Le widget d'écran d'accueil affiche ta séance du jour à partir des données du téléphone, sans rien envoyer. Quand tu ajoutes un pote au classement, ton pseudo est déposé dans sa liste d'invitations pour lui permettre de répondre. La demande disparaît après acceptation, refus ou retrait. Les accords sont enregistrés séparément des séances.</p>
 
 <h2>Autorisations Android</h2>
 <ul>
