@@ -59,9 +59,10 @@ OLD_SAVE = {"v": 1, "settings": {"theme": "dark", "rest": 120, "onboarded": 1, "
   "active": None, "body": [{"id": "b1", "t": NOW, "kg": 80}], "goals": {"pompe": 30}, "measures": [], "fav": ["squat-barre-haute"]}
 
 with sync_playwright() as p:
-    b = p.chromium.launch()
+    b = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'))
     def page(seed=None, w=390, mock=True, loc='fr-FR'):
         ctx = b.new_context(viewport={'width': w, 'height': 844}, service_workers='block', locale=loc)
+        ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(URL) else r.abort())
         if seed is not None:
             ctx.add_init_script("if(!sessionStorage.getItem('seeded')){localStorage.setItem('carnet-fonte-v1',%s);sessionStorage.setItem('seeded','1')}" % json.dumps(json.dumps(seed)))
         if mock:
@@ -71,6 +72,27 @@ with sync_playwright() as p:
                 ctx.route(f'**/lib/firebase/firebase-{n}.js', fulfill(body))
         pg = ctx.new_page(); pg.on('pageerror', lambda e: ERRS.append(str(e)))
         pg.goto(URL); pg.wait_for_timeout(1200); return pg
+
+    print("Prototype 6.6")
+    pilot = page(OLD_SAVE)
+    pilot.evaluate("closeDlg();pushDetail({kind:'ex',id:'pompe-archer'})")
+    pilot.locator('video').wait_for()
+    check('animation accessible et au repos à l’ouverture', pilot.evaluate("document.querySelector('video').controls && document.querySelector('video').paused"))
+    pilot.locator('[data-act="anim-speed"]').click()
+    check('ralenti et état annoncé', pilot.evaluate("document.querySelector('video').playbackRate===0.5 && document.querySelector('[data-act=anim-speed]').getAttribute('aria-pressed')==='true'"))
+    pilot.locator('[data-act="anim-speed"]').click()
+    check('retour à la vitesse normale', pilot.evaluate("document.querySelector('video').playbackRate===1"))
+    pilot.evaluate("document.querySelector('video').dispatchEvent(new Event('error'))")
+    check('illustration ou schéma conservé après une erreur vidéo', pilot.evaluate("!document.querySelector('video') && !!document.querySelector('.media-wrap')"))
+    check('générateur limité aux équipements exacts de la salle', pilot.evaluate("""()=>{
+      const out=genWorkout({dur:30,zone:'full',eq:[],equipment:['Haltères']}).exercises;
+      return out.length>0&&out.every(e=>ex(e.exId).equip==='Haltères')
+    }"""))
+    pilot.evaluate("ui.detail=[];renderDetail();startFrom(S.routines[0],null);ACTS['express-toggle']()")
+    check('séance express accessible par le parcours normal', pilot.evaluate("S.active.express && !!document.querySelector('.express-actions [data-act^=set-done]')"))
+    pilot.evaluate("ACTS['express-toggle']()")
+    check('retour à la même séance complète', pilot.evaluate("S.active.express===false && !document.querySelector('.express-actions')"))
+    pilot.context.close()
 
     print("SDK Google hébergé avec l'appli")
     # une appli installée n'arrive pas toujours à charger un module servi par un autre
@@ -289,6 +311,7 @@ with sync_playwright() as p:
     # WKWebView n'arrive pas a charger un module ES servi par capacitor:// : l'import
     # reste muet. Le SDK doit donc rester chargeable par une balise <script> classique.
     ctx2 = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', locale='fr-FR')
+    ctx2.route('**/*', lambda r: r.continue_() if r.request.url.startswith(URL) else r.abort())
     for motif in ['**://www.gstatic.com/**', '**://cdn.jsdelivr.net/**', '**/lib/firebase/firebase-app.js']:
         ctx2.route(motif, lambda r: r.abort())
     pg = ctx2.new_page(); pg.goto(URL); pg.wait_for_timeout(1800)
@@ -311,6 +334,7 @@ with sync_playwright() as p:
         "export function onAuthStateChanged(){return()=>{}}")
     assert 'setTimeout(()=>cb(st.user),5)' not in MUET, 'le simulacre muet n a pas ete applique'
     ctx3 = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', locale='fr-FR')
+    ctx3.route('**/*', lambda r: r.continue_() if r.request.url.startswith(URL) else r.abort())
     for n, corps in {**MOCK, 'auth': MUET}.items():
         ctx3.route('**/lib/firebase/firebase-%s.js' % n, fulfill(corps))
         ctx3.route('https://www.gstatic.com/firebasejs/**/firebase-%s.js' % n, fulfill(corps))
@@ -362,6 +386,7 @@ with sync_playwright() as p:
     NAT = '''window.__calls=[];const rec=n=>new Proxy({},{get:(t,k)=>k==='addListener'?((ev,cb)=>{(window.__l=window.__l||{})[n+'.'+ev]=cb;return Promise.resolve({remove(){}})}):(...a)=>{window.__calls.push([n+'.'+String(k),a[0]]);return Promise.resolve(k==='checkPermissions'?{display:'granted'}:k==='restGet'?{end:0,total:0}:k==='getLaunchUrl'?{}:{})}});
       window.Capacitor={isNativePlatform:()=>true,Plugins:{Fonte:rec('Fonte'),LocalNotifications:rec('LN'),InAppReview:rec('Review'),FirebaseCrashlytics:rec('Crash'),App:rec('App'),Filesystem:rec('FS'),Share:rec('Share')}};'''
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', locale='fr-FR')
+    ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(URL) else r.abort())
     ctx.add_init_script(NAT)
     ctx.add_init_script("if(!sessionStorage.getItem('seeded')){localStorage.setItem('carnet-fonte-v1',%s);sessionStorage.setItem('seeded','1')}" % json.dumps(json.dumps(dict(OLD_SAVE, plan={'0': 'r1', '3': 'r1'}))))
     pa = ctx.new_page(); pa.on('pageerror', lambda e: ERRS.append(str(e))); pa.goto(URL); pa.wait_for_timeout(2500)
