@@ -8,6 +8,7 @@ Photos d'exercices : [Free Exercise DB](https://github.com/yuhonas/free-exercise
 Exercices supplémentaires : noms et étapes adaptés en français depuis [exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset) (MIT).
 Illustrations d'exercices : Exercise data by RepDB ([repdb.co](https://repdb.co)).
 - Illustrations : [Open Exercise Illustrations](https://github.com/hitmanrepo/open-exercise-illustrations) (CC0)
+- Animations d'exercices : [Open Exercise Figures](https://github.com/AbanoubAmir/open-exercise-figures) (CC0 1.0, domaine public — attribution non exigée, mentionnée par courtoisie)
 QR codes : [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (licence MIT, Kazuhiko Arase).
 Les données d'entraînement restent sur le téléphone (Réglages → Exporter pour les sauvegarder).
 

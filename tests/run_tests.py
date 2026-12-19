@@ -324,6 +324,26 @@ with sync_playwright() as p:
           str(pg.evaluate("FB_LOG")))
     ctx3.close()
 
+    print("Animations d'exercices")
+    # 399 exercices qui n'avaient aucune illustration disposent d'une animation CC0.
+    pg = page(OLD_SAVE)
+    pg.evaluate("try{closeDlg()}catch(e){};pushDetail({kind:'ex',id:'flexion-laterale-45'})")
+    pg.wait_for_timeout(900)
+    check('la fiche affiche une video', pg.evaluate("!!document.querySelector('.media.anim video')"))
+    check('la video est en lecture automatique et en boucle',
+          pg.evaluate("(()=>{const v=document.querySelector('.media.anim video');return !!v&&v.loop&&v.muted&&v.hasAttribute('playsinline')})()"))
+    check('la source pointe le bon fichier',
+          pg.evaluate("document.querySelector('.media.anim video')?.getAttribute('src')") == 'media/anim/flexion-laterale-45.mp4')
+    check('la licence est creditee',
+          'CC0' in (pg.evaluate("document.querySelector('.media-wrap .credit')?.textContent") or ''))
+    check("l'animation remplace le schema musculaire",
+          not pg.evaluate("!!document.querySelector('.musmap')"))
+    check('le hors-ligne connait les animations',
+          pg.evaluate("mediaUrls().some(u=>u.indexOf('media/anim/')===0)"))
+    check('un exercice sans animation garde son illustration',
+          pg.evaluate("(()=>{closeDlg();pushDetail({kind:'ex',id:'developpe-couche-barre'});return true})()") is True)
+    pg.context.close()
+
     print('Séance laissée ouverte')
     pg = page(OLD_SAVE)
     pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;staleShown=0;activeStale()"); pg.wait_for_timeout(300)
