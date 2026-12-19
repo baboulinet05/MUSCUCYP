@@ -170,7 +170,8 @@ h3{margin:0;font:700 20px/1.15 var(--f-display);letter-spacing:.01em}
 .lb li.me .nm{color:var(--accent);font-weight:700}.lb .rk{font:700 20px var(--f-display);text-align:center}.lb .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb .vl{display:flex;flex-direction:column;align-items:flex-end;text-align:right}.lb .vl .muted{font-size:12px;max-width:170px}.lb .icon-btn{width:32px;height:32px}
 .empty>.i{width:40px;height:40px;color:var(--warm);margin:0 auto 6px;display:block}
-.media.rp,.media.rp img{object-fit:contain;background:#DAF1FD}
+/* les illustrations RepDB sont transposees sur fond charbon pour s'accorder aux animations */
+.media.rp,.media.rp img{object-fit:contain;background:#0E1012}
 .media.rp:not(.gifonly){aspect-ratio:4/3}
 .fav-btn{width:auto;min-width:70px;justify-content:flex-end}
 .fav-btn.on svg path{fill:currentColor}
