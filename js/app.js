@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='6.1';
+const APP_VERSION='6.2';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -627,7 +627,6 @@ function setView(){
     <div class="setrow"><span>Son à la fin du repos</span><button class="toggle ${S.settings.sound?'on':''}" data-act="toggle-sound" role="switch" aria-checked="${S.settings.sound}" aria-label="Son à la fin du repos"></button></div>
     ${/iPhone|iPad/.test(navigator.userAgent)&&!NATIVE?`<p class="dtext" style="font-size:13px">Sur iPhone, le son et la vibration ne marchent que si l'app est ouverte à l'écran.</p>`:''}</section>
   <section class="card setc"><h3>Apparence</h3>
-    <div class="setrow"><span>Couleur</span><div class="swatches" role="radiogroup" aria-label="Couleur de l'appli">${Object.entries(ACCENTS).map(([k,A])=>`<button class="sw ${(S.settings.accent||'rouge')===k?'on':''}" data-act="accent:${k}" role="radio" aria-checked="${(S.settings.accent||'rouge')===k}" aria-label="${A.n}" style="--c:${isDark()?A.d:A.l}"></button>`).join('')}</div></div>
     <div class="setrow"><span>Langue</span><select class="sel" data-f="lang">${[['auto','Automatique (langue du téléphone)'],['fr','Français'],['en','English']].map(([v,l])=>`<option value="${v}" ${(S.settings.lang||'auto')===v?'selected':''}>${l}</option>`).join('')}</select></div>
     <div class="setrow"><span>Thème</span><select class="sel" data-f="theme">${[['auto','Automatique (selon le téléphone)'],['light','Clair'],['dark','Sombre']].map(([v,l])=>`<option value="${v}" ${(S.settings.theme||'auto')===v?'selected':''}>${l}</option>`).join('')}</select></div></section>
   <section class="card setc"><h3>Annuaire d'exercices</h3>
@@ -1119,7 +1118,7 @@ const ACTS={
   'lb-del'(id){const f=(S.friends||[]).find(f=>f.id===id);confirmDlg('Retirer ce pote ?',`${(lbFriends[id]&&lbFriends[id].p&&lbFriends[id].p.name)||(f&&f.name)||'Ce pote'} ne sera plus dans ton classement.`,'Retirer',()=>{S.friends=S.friends.filter(f=>f.id!==id);save();renderDetail()})},
   'lb-off'(){confirmDlg('Quitter le classement ?','Ton profil public sera supprimé et tes potes ne verront plus tes stats.','Quitter',async()=>{const id=S.settings.lbGist,wasFb=S.settings.lbFb;S.settings.lbGist='';S.settings.lbFb=false;save();renderDetail();if(wasFb&&fbOn()){try{await FB.fs.deleteDoc(FB.fs.doc(FB.D,'profiles',fbUser.uid))}catch(e){}}if(id){try{await gh('/gists/'+id,{method:'DELETE'})}catch(e){}}flash('Tu as quitté le classement')})},
   'lb-open'(){pushDetail({kind:'lb'});lbRefresh()},
-  'accent'(k){if(!ACCENTS[k])return;S.settings.accent=k;save();applyTheme();renderMain()},
+
   'toggle-rare'(){S.settings.showRare=!S.settings.showRare;save();renderMain()},
   'dl-media'(){downloadMedia();const e=$('#dl-lbl');if(e)e.textContent='Téléchargement…'},
   'fav'(id){const i=S.fav.indexOf(id);if(i<0)S.fav.push(id);else S.fav.splice(i,1);save();renderDetail();if(ui.tab==='exercices')renderXList();flash(i<0?'Ajouté aux favoris':'Retiré des favoris')},
@@ -1166,7 +1165,9 @@ const ACCENTS={rouge:{n:'Rouge',l:'#C62F2A',d:'#EE4B3F',sl:'#F7E2E0',sd:'#3A1D1B
   vert:{n:'Vert',l:'#1E8A4C',d:'#3FBF73',sl:'#DFF1E6',sd:'#16301F'},orange:{n:'Orange',l:'#C45F12',d:'#F08A3C',sl:'#F8E6D7',sd:'#3A2516'},
   violet:{n:'Violet',l:'#7041C4',d:'#A07BF0',sl:'#EAE2F8',sd:'#2A2140'},rose:{n:'Rose',l:'#C2336F',d:'#F06AA0',sl:'#F8E0EA',sd:'#3A1B28'},
   cyan:{n:'Turquoise',l:'#0E7F8C',d:'#2FC0CF',sl:'#DDF1F3',sd:'#15303A'}};
-const accentHex=k=>(ACCENTS[S.settings.accent]||ACCENTS.rouge)[k];
+/* L'appli n'a plus qu'une identité : noir et rouge. On ignore un accent choisi
+   avant la 6.2 plutôt que de le supprimer, pour pouvoir revenir en arrière. */
+const accentHex=k=>ACCENTS.rouge[k];
 function isDark(){const t=S.settings.theme||'auto';return t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)}
 function applyAccent(){const r=document.documentElement.style,A=ACCENTS[S.settings.accent];if(!A||S.settings.accent==='rouge'){r.removeProperty('--accent');r.removeProperty('--accent-soft');return}
   const d=isDark();r.setProperty('--accent',d?A.d:A.l);r.setProperty('--accent-soft',d?A.sd:A.sl)}
