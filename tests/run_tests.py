@@ -38,6 +38,16 @@ export async function getDoc(r){const d=db()[key(r.p)];return{exists:()=>d!==und
 export async function getDocs(c){const pre=key(c.p)+'/';const d=db();const docs=Object.keys(d).filter(k=>k.startsWith(pre)&&!k.slice(pre.length).includes('/')).map(k=>({id:k.slice(pre.length),data:()=>d[k]}));return{docs}}
 export async function setDoc(r,v){const d=db();d[key(r.p)]=JSON.parse(JSON.stringify(v));put(d)}
 export async function deleteDoc(r){const d=db();delete d[key(r.p)];put(d)}
+export async function runTransaction(D,fn){
+ for(let attempt=0;attempt<5;attempt++){
+   const before=JSON.stringify(db()), b=writeBatch();
+   const result=await fn({...b,get:getDoc});
+   if(window.beforeCommit){const hook=window.beforeCommit;delete window.beforeCommit;hook()}
+   if(JSON.stringify(db())!==before)continue;
+   await b.commit();return result
+ }
+ throw Error('concurrent write')
+}
 export function writeBatch(){const ops=[];return{set:(r,v)=>ops.push(['s',r,v]),delete:r=>ops.push(['d',r]),commit:async()=>{const d=db();for(const[o,r,v]of ops){if(o==='s')d[key(r.p)]=JSON.parse(JSON.stringify(v));else delete d[key(r.p)]}put(d)}}}"""}
 
 def fulfill(body):
@@ -59,9 +69,10 @@ OLD_SAVE = {"v": 1, "settings": {"theme": "dark", "rest": 120, "onboarded": 1, "
   "active": None, "body": [{"id": "b1", "t": NOW, "kg": 80}], "goals": {"pompe": 30}, "measures": [], "fav": ["squat-barre-haute"]}
 
 with sync_playwright() as p:
-    b = p.chromium.launch()
+    b = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'))
     def page(seed=None, w=390, mock=True, loc='fr-FR'):
         ctx = b.new_context(viewport={'width': w, 'height': 844}, service_workers='block', locale=loc)
+        ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(URL) else r.abort())
         if seed is not None:
             ctx.add_init_script("if(!sessionStorage.getItem('seeded')){localStorage.setItem('carnet-fonte-v1',%s);sessionStorage.setItem('seeded','1')}" % json.dumps(json.dumps(seed)))
         if mock:
@@ -126,10 +137,12 @@ with sync_playwright() as p:
     check('import Strong : séances, échauffement, durée, exercices reconnus', st['src'] == 'Strong' and st['n'] == 2 and sorted(st['dur']) == [52, 65] and any('developpe-couche-barre:w40x10,n80x8,n80x7' in x for w in st['ex'] for x in w) and st['cr'] == ['Machine Mystère Pro'], json.dumps(st, ensure_ascii=False)[:400])
     print('Compte Google (simulé)')
     pg.evaluate("ui.tab='reglages';renderMain()"); pg.wait_for_timeout(400); check('SDK Google préchargé dans Réglages (fenêtre ouverte au toucher)', pg.evaluate("!!FB"))
-    pg.click('[data-act="fb-login"]'); pg.wait_for_timeout(1500); pg.evaluate("closeDlg()")
+    pg.click('[data-act="fb-login"]'); pg.wait_for_timeout(1500)
+    check("pas de sauvegarde avant autorisation", pg.evaluate("!fbOn()&&!localStorage['mock-db']&&MODAL.title==='Autoriser la synchronisation ?'"))
+    pg.click('[data-act="modal:1"]'); pg.wait_for_timeout(600); pg.evaluate("closeDlg()")
     p2 = page(OLD_SAVE); p2.evaluate("closeDlg();ui.tab='seance';renderMain()"); p2.evaluate("fbSignIn()"); p2.wait_for_timeout(600)
     check('SDK pas encore chargé → bouton « Continuer avec Google »', p2.evaluate("MODAL&&MODAL.title") == 'Connexion Google')
-    p2.evaluate("MODAL.buttons[0].fn()"); p2.wait_for_timeout(800); check('connexion après « Continuer »', p2.evaluate("fbOn()"))
+    p2.evaluate("MODAL.buttons[0].fn()"); p2.wait_for_timeout(800); p2.click('[data-act="modal:1"]'); p2.wait_for_timeout(500); check('connexion après « Continuer »', p2.evaluate("fbOn()"))
     db = json.loads(pg.evaluate("localStorage.getItem('mock-db')") or '{}')
     check('connexion et sauvegarde en ligne', pg.evaluate("fbOn()") and any(k.startswith('users/TESTUSER') for k in db))
     pg.evaluate("fbBackupDaily()"); pg.wait_for_timeout(600)
@@ -147,17 +160,237 @@ with sync_playwright() as p:
     check('classement : ajouter un pote le prévient', 'invites/POTEUSER00000000000000000001/from/TESTUSER0000000000000000001' in db)
     pg.evaluate("(()=>{const d=JSON.parse(localStorage.getItem('mock-db'));d['invites/TESTUSER0000000000000000001/from/SARAHUSER0000000000000000001']={name:'Sarah',t:1};localStorage.setItem('mock-db',JSON.stringify(d))})()")
     pg.evaluate("lbInbox()"); pg.wait_for_timeout(400)
+    check("classement : pas d'ajout sans consentement", pg.evaluate("lbRequests.length===1 && S.friends.length===1"))
+    pg.evaluate("lbAnswer(lbRequests[0].id,true)")
     db = json.loads(pg.evaluate("localStorage.getItem('mock-db')"))
-    check('classement : un pote qui t\'ajoute apparaît chez toi', pg.evaluate("S.friends.some(f=>f.id==='SARAHUSER0000000000000000001'&&f.name==='Sarah')") and not any(k.startswith('invites/TESTUSER') for k in db))
+    check('classement : ajout après acceptation', pg.evaluate("S.friends.some(f=>f.id==='SARAHUSER0000000000000000001'&&f.name==='Sarah')") and not any(k.startswith('invites/TESTUSER') for k in db))
     pr = pg.evaluate("lbProfile()")
     check('classement : profil avec temps, séries et calories', all(k in pr['w'] and k in pr['m'] for k in ('n', 'vol', 'min', 'sets', 'kcal')))
     pg.evaluate("pushDetail({kind:'lb'})"); pg.click('[data-act="lb-sort:w:vol"]'); pg.wait_for_timeout(200)
     check('classement : filtre par critère', pg.evaluate("ui.lbSort.w") == 'vol' and pg.evaluate("document.querySelector('.lb-crit .chip.on').textContent") == 'Volume')
     pg.evaluate("ui.detail=[];renderDetail()")
     pg.evaluate("closeDlg()")
+    # 6.5 : répliques fictives, fragments et reprise après conflit.
+    check("accord enregistré", pg.evaluate("Object.keys(JSON.parse(localStorage['mock-db'])).some(k=>k.startsWith('grants/TESTUSER')&&k.includes('SARAHUSER'))"))
+    check("routine abîmée sans effet", pg.evaluate("""()=>{
+      const before=JSON.stringify(S);
+      const invalid=[null,{}, {v:1,n:'x',e:[null]}, {v:1,n:'x',e:[['pompe',[null]]]},
+        {v:1,n:'x',e:[['pompe',[['n',{}]]]]},{v:1,n:'x',e:[['constructor',[['n',5]]]]}];
+      return invalid.every(d=>importRoutineData(d)&&!parseRoutineCode('FONTE1:'+b64e(JSON.stringify(d))))&&before===JSON.stringify(S)
+    }"""))
+    check("fragments Unicode sans coupure", pg.evaluate("""()=>{
+      const txt='a'.repeat(FB_CHUNK-1)+'🏋️漢字'.repeat(100000),parts=chunks(txt);
+      return parts.every(p=>new Blob([p]).size<1000000)&&parts.map(p=>new TextDecoder().decode(new TextEncoder().encode(p))).join('')===txt
+    }"""))
+    check("pas de compte dans la copie portable", pg.evaluate("!('fbEmail' in JSON.parse(cloudPayload()).data.settings)"))
+    check("deux appareils de même taille", pg.evaluate("""async()=>{
+      S.history[0]={...S.history[0],id:'other'};save();
+      return await fbPush()&&S.history.length===4
+    }"""))
+    check("édition conservée face à une réplique ancienne", pg.evaluate("""async()=>{
+      const stale=JSON.stringify(S),id=S.history[0].id;
+      S.history[0].name='Édition';save();await fbPush();
+      S=JSON.parse(stale);knownHistory=historyIndex(S);
+      return await fbPush()&&S.history.find(w=>w.id===id).name==='Édition'
+    }"""))
+    check("suppression explicite propagée", pg.evaluate("""async()=>{
+      const stale=JSON.stringify(S),id=S.history[0].id;
+      forgetWorkout(id);save();await fbPush();S=JSON.parse(stale);knownHistory=historyIndex(S);
+      return await fbPush()&&!S.history.some(w=>w.id===id)
+    }"""))
+    check("transaction rejouée après une écriture concurrente", pg.evaluate("""async()=>{
+      window.beforeCommit=()=>{
+        const db=JSON.parse(localStorage['mock-db']),p='users/'+fbUser.uid,k=p+'/chunks/0';
+        const backup=JSON.parse(db[k].d);backup.data.history.push({...S.history[0],id:'concurrent'});
+        db[k].d=JSON.stringify(backup);db[p].sessions++;localStorage['mock-db']=JSON.stringify(db)
+      };
+      return await fbPush()&&S.history.some(w=>w.id==='concurrent')
+    }"""))
+    check("fragment manquant : aucune réécriture", pg.evaluate("""async()=>{
+      const good=localStorage['mock-db'],db=JSON.parse(good);delete db['users/'+fbUser.uid+'/chunks/0'];
+      const broken=localStorage['mock-db']=JSON.stringify(db);
+      const ok=!await fbPush()&&localStorage['mock-db']===broken&&S.settings.syncFail>0;
+      localStorage['mock-db']=good;return ok
+    }"""))
+    check("migration Gist en lecture seule et répétable", pg.evaluate("""async()=>{
+      const old=gh,token=ghToken(),reads=[],n=S.history.length;
+      const data=JSON.parse(cloudPayload()).data;
+      data.history=[{...S.history[0],id:'ancien'}];
+      try{
+        setGhToken('fictif');S.settings.gistId='fictif';
+        gh=async(path,opt={})=>{reads.push(opt.method||'GET');return{files:{[GIST_FILE]:{content:JSON.stringify(data)}}}};
+        for(let i=0;i<2;i++){await migrateGist();const action=MODAL.buttons.find(b=>b.label==='Importer');closeDlg();await action.fn();await cloudPush()}
+        return S.history.length===n+1&&reads.join()==='GET,GET'
+      }finally{gh=old;setGhToken(token);S.settings.gistId=''}
+    }"""))
+
+    check("deux éditions concurrentes conservées une seule fois", pg.evaluate("""()=>{
+      const a={...S.history[0],name:'A',revision:'a',parents:['legacy']};
+      const b={...a,name:'B',revision:'b'};
+      const merged=mergeSessions({history:[a]},{history:[b]});
+      return merged.history.map(w=>w.name).sort().join()==='A,B'&&mergeSessions({history:[a]},merged).history.length===2
+    }"""))
+    check("aucun écrasement si la copie locale échoue", pg.evaluate("""async()=>{
+      const orig=bkSave,before=JSON.stringify(S);
+      try{bkSave=async()=>false;return !await applyCloud({...S,history:[]})&&JSON.stringify(S)===before}
+      finally{bkSave=orig}
+    }"""))
+    check("copie quotidienne immuable et lisible", pg.evaluate("""async()=>{
+      await fbBackupDaily();const d=await fbBackupRead(dayKey());return d.history.length===3
+    }"""))
+    check("toutes les suppressions volontaires sont respectées", pg.evaluate("""async()=>{
+      const old=JSON.stringify(S),db=localStorage['mock-db'];
+      try{
+        for(const w of S.history)forgetWorkout(w.id);
+        save();return await fbPush()&&(await fbRead()).history.length===0
+      }finally{S=JSON.parse(old);knownHistory=historyIndex(S);save(false);localStorage['mock-db']=db}
+    }"""))
+    check("saisie pendant une transaction conservée", pg.evaluate("""async()=>{
+      window.beforeCommit=()=>{S.history[0].name='Pendant';save()};
+      return !await fbPush()&&S.history[0].name==='Pendant'&&await fbPush()&&(await fbRead()).history[0].name==='Pendant'
+    }"""))
+    check("routine personnalisée complète ou aucun changement", pg.evaluate("""()=>{
+      const d={v:1,n:'Test',e:[['customtest',[['n',10]],60,0],null],c:{customtest:{n:'Exercice fictif',m:'Dos',q:'Machine',t:'w'}}};
+      const n=S.custom.length;
+      if(!importRoutineData(d)||S.custom.length!==n)return false;
+      d.e.pop();
+      return !importRoutineData(d)&&S.custom.length===n+1&&S.routines.at(-1).exercises[0].exId===S.custom.at(-1).id
+    }"""))
+    check("Gist invalide refusé sans mutation des séances", pg.evaluate("""async()=>{
+      const before=JSON.stringify(S.history),old=gh;
+      try{
+        gh=async()=>({files:{[GIST_FILE]:{content:'{"history":[null],"routines":[]}'}}});
+        await cloudRead('fictif');return false
+      }catch(e){return before===JSON.stringify(S.history)}
+      finally{gh=old}
+    }"""))
+    check("séance en cours locale uniquement", pg.evaluate("""async()=>{
+      const old=S.active;
+      try{
+        S.active={name:'En cours',exercises:[]};save(false);
+        return await fbPush()&&S.active.name==='En cours'&&(await fbRead()).active===null
+      }finally{S.active=old;save(false)}
+    }"""))
+    print("6.5 — restauration et conflits")
+    check("restauration datée malgré la suppression, puis nouvelle suppression", pg.evaluate("""async()=>{
+      const snapshot=JSON.stringify(S), db=localStorage['mock-db'];
+      try{
+        const id=S.history[0].id;
+        await bkSave('test65');
+        const key=(await bkAll()).find(x=>x.tag==='test65').k;
+        forgetWorkout(id);save();await fbPush();
+        const deleted=JSON.stringify(S);
+        await bkRestore('l',key);await fbPush();
+        const restored=await fbRead();
+        if(!restored.history.some(w=>w.id===id)||restored.deletedWorkouts.includes(id)||restored.restoreRequests)return false;
+        S=JSON.parse(deleted);rememberVersions();await fbPush();
+        if(S.history.filter(w=>w.id===id).length!==1)return false;
+        forgetWorkout(id);save();await fbPush();
+        S=restored;S.settings=JSON.parse(snapshot).settings;rememberVersions();await fbPush();
+        return !S.history.some(w=>w.id===id)
+      }finally{S=JSON.parse(snapshot);rememberVersions();save(false);localStorage['mock-db']=db}
+    }"""))
+    check("restauration cloud avec suppression connue seulement du serveur", pg.evaluate("""async()=>{
+      const snapshot=JSON.stringify(S),db=localStorage['mock-db'];
+      try{
+        const copy=await fbBackupRead(dayKey()),id=copy.history[1].id;
+        forgetWorkout(id);save();await fbPush();
+        S=JSON.parse(snapshot);rememberVersions();
+        await bkRestore('c',dayKey());await fbPush();
+        return (await fbRead()).history.filter(w=>w.id===id).length===1
+      }finally{S=JSON.parse(snapshot);rememberVersions();save(false);localStorage['mock-db']=db}
+    }"""))
+    check("fusion JSON volontaire et marqueurs sans rapport conservés", pg.evaluate("""async()=>{
+      const snapshot=JSON.stringify(S),db=localStorage['mock-db'];
+      try{
+        const [a,b]=S.history;forgetWorkout(a.id);forgetWorkout(b.id);save();await fbPush();
+        mergeImport({history:[a],routines:[]});closeDlg();await fbPush();
+        const d=await fbRead();
+        return d.history.some(x=>x.id===a.id)&&!d.history.some(x=>x.id===b.id)&&d.deletedWorkouts.includes(b.id)
+      }finally{S=JSON.parse(snapshot);rememberVersions();save(false);localStorage['mock-db']=db}
+    }"""))
+    check("routine modifiée sur un seul appareil, réplique ancienne, puis deux éditions", pg.evaluate("""async()=>{
+      const snapshot=JSON.stringify(S),db=localStorage['mock-db'];
+      try{
+        const id=S.routines[0].id,n=S.routines.length;
+        S.routines[0].name='Matin';save();await fbPush();
+        S=JSON.parse(snapshot);rememberVersions();await fbPush();
+        if(S.routines.find(r=>r.id===id).name!=='Matin'||S.routines.length!==n)return false;
+        const common=JSON.stringify(S);
+        S.routines[0].name='Midi';save();await fbPush();
+        S=JSON.parse(common);rememberVersions();
+        S.routines[0].name='Soir';S.routines[0].exercises[0].rest=137;save();
+        const stale=JSON.stringify(S);await fbPush();
+        S=JSON.parse(stale);rememberVersions();await fbPush();
+        const d=await fbRead(),copy=d.routines.find(r=>r.name.startsWith('Soir'));
+        return d.routines.length===n+1&&copy.id!==id&&copy.exercises[0].rest===137&&d.routines.find(r=>r.id===id).name==='Midi'
+      }finally{S=JSON.parse(snapshot);rememberVersions();save(false);localStorage['mock-db']=db}
+    }"""))
+    check("suppression de routine conservée sur un appareil obsolète", pg.evaluate("""()=>{
+      const r=S.routines[0];
+      return !combineData(S,{history:[],routines:[],removedItems:['routines/'+r.id]}).routines.some(x=>x.id===r.id)
+    }"""))
+    check("6.4 : lecture sans métadonnées et première écriture transactionnelle", pg.evaluate("""async()=>{
+      const snapshot=JSON.stringify(S),db=localStorage['mock-db'];
+      try{
+        const key='users/'+fbUser.uid,mock=JSON.parse(db);
+        const old={history:[{id:'legacy64',name:'Ancienne',start:1,exercises:[]}],routines:[]};
+        mock[key]={n:1,ver:'6.4',sessions:1};mock[key+'/chunks/0']={d:JSON.stringify({app:'carnet-fonte',data:old})};
+        localStorage['mock-db']=JSON.stringify(mock);
+        const n=S.history.length;
+        return await fbPush()&&S.history.length===n+1&&JSON.parse(localStorage['mock-db'])[key].schema===2
+      }finally{S=JSON.parse(snapshot);rememberVersions();save(false);localStorage['mock-db']=db}
+    }"""))
+    print("6.5 — compte Google")
+    check("compte différent : aucun transfert implicite, même après relance automatique", p2.evaluate("""async()=>{
+      const st=window.__fbAuth;
+      const user={uid:'SECONDUSER00000000000000002',email:'deux@example.test'};
+      window.switchMock=u=>{st.user=u;st.cbs.forEach(cb=>cb(u))};
+      S.settings.lbFb=true;save();window.oldDb=localStorage['mock-db'];
+      switchMock(user);await fbAfterLogin(user);
+      window.oldConsent=MODAL.buttons[1].fn;
+      save();syncNow();await fbBackupDaily();await lbPublish();await fbPush('merge');window.dispatchEvent(new Event('online'));
+      return !fbOn()&&MODAL.html.includes(user.email)&&localStorage['mock-db']===oldDb
+    }"""))
+    check("changement durant la demande : accord périmé sans effet", p2.evaluate("""async()=>{
+      const user={uid:'THIRDUSER00000000000000003',email:'trois@example.test'};
+      switchMock(user);await oldConsent();await fbAfterLogin(user);
+      return !fbOn()&&localStorage['mock-db']===oldDb&&MODAL.html.includes(user.email)
+    }"""))
+    check("annulation sans effacement local ni transfert", p2.evaluate("""async()=>{
+      const before=JSON.stringify(S.history);await MODAL.buttons[0].fn();closeDlg();
+      return !fbOn()&&!fbWanted()&&JSON.stringify(S.history)===before&&localStorage['mock-db']===oldDb
+    }"""))
+    check("autorisation explicite du nouveau compte sans publication du classement", p2.evaluate("""async()=>{
+      const user={uid:'SECONDUSER00000000000000002',email:'deux@example.test'};
+      switchMock(user);await fbAfterLogin(user);await MODAL.buttons[1].fn();
+      const db=JSON.parse(localStorage['mock-db']);
+      return fbOn()&&S.settings.fbUid===user.uid&&!S.settings.lbFb&&db['users/'+user.uid].sessions===S.history.length&&!db['profiles/'+user.uid]
+    }"""))
+    check("ancien indicateur 6.4 sans accord nominatif : aucun envoi", p2.evaluate("""async()=>{
+      const db=localStorage['mock-db'];
+      localStorage.setItem('fonte-fb','1');
+      await fbAfterLogin(fbUser);await fbPush();await fbBackupDaily();
+      return !fbOn()&&MODAL.title==='Autoriser la synchronisation ?'&&localStorage['mock-db']===db
+    }"""))
+    check("modifications identiques indépendantes sans doublon", pg.evaluate("""()=>{
+      const r=S.routines[0];
+      return mergeVersions([{...r,revision:'a'}],[{...r,revision:'b'}],new Set(),true).length===1
+    }"""))
+    check("import 6.4 : routines divergentes gardées et fusion répétable", pg.evaluate("""()=>{
+      const snapshot=JSON.stringify(S),n=S.routines.length;
+      try{
+        const r={...S.routines[0],name:'Héritée'};delete r.revision;delete r.parents;
+        const data={history:[],routines:[r]};
+        mergeImport(data);closeDlg();mergeImport(data);closeDlg();
+        return S.routines.length===n+1&&S.routines.some(x=>x.name.startsWith('Héritée'))
+      }finally{S=JSON.parse(snapshot);rememberVersions();save(false)}
+    }"""))
+    p2.context.close()
+    prior_history = pg.evaluate("S.history")
     pg.evaluate("fbDeleteAccount()"); pg.wait_for_timeout(1000)
     db = json.loads(pg.evaluate("localStorage.getItem('mock-db')") or '{}')
-    check('suppression du compte : plus rien en ligne', not any('TESTUSER' in k for k in db) and pg.evaluate("S.history.length") == 3, str(list(db)[:4]))
+    check('suppression du compte : plus rien en ligne', not any('TESTUSER' in k for k in db) and pg.evaluate("S.history") == prior_history, str(list(db)[:4]))
 
     print('Accueil d\'un nouvel utilisateur')
     vide = dict(json.loads(json.dumps(OLD_SAVE))); vide['history']=[]; vide['routines']=[]; vide['active']=None
@@ -289,6 +522,7 @@ with sync_playwright() as p:
     # WKWebView n'arrive pas a charger un module ES servi par capacitor:// : l'import
     # reste muet. Le SDK doit donc rester chargeable par une balise <script> classique.
     ctx2 = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', locale='fr-FR')
+    ctx2.route('**/*', lambda r: r.continue_() if r.request.url.startswith(URL) else r.abort())
     for motif in ['**://www.gstatic.com/**', '**://cdn.jsdelivr.net/**', '**/lib/firebase/firebase-app.js']:
         ctx2.route(motif, lambda r: r.abort())
     pg = ctx2.new_page(); pg.goto(URL); pg.wait_for_timeout(1800)
@@ -311,6 +545,7 @@ with sync_playwright() as p:
         "export function onAuthStateChanged(){return()=>{}}")
     assert 'setTimeout(()=>cb(st.user),5)' not in MUET, 'le simulacre muet n a pas ete applique'
     ctx3 = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', locale='fr-FR')
+    ctx3.route('**/*', lambda r: r.continue_() if r.request.url.startswith(URL) else r.abort())
     for n, corps in {**MOCK, 'auth': MUET}.items():
         ctx3.route('**/lib/firebase/firebase-%s.js' % n, fulfill(corps))
         ctx3.route('https://www.gstatic.com/firebasejs/**/firebase-%s.js' % n, fulfill(corps))
@@ -362,6 +597,7 @@ with sync_playwright() as p:
     NAT = '''window.__calls=[];const rec=n=>new Proxy({},{get:(t,k)=>k==='addListener'?((ev,cb)=>{(window.__l=window.__l||{})[n+'.'+ev]=cb;return Promise.resolve({remove(){}})}):(...a)=>{window.__calls.push([n+'.'+String(k),a[0]]);return Promise.resolve(k==='checkPermissions'?{display:'granted'}:k==='restGet'?{end:0,total:0}:k==='getLaunchUrl'?{}:{})}});
       window.Capacitor={isNativePlatform:()=>true,Plugins:{Fonte:rec('Fonte'),LocalNotifications:rec('LN'),InAppReview:rec('Review'),FirebaseCrashlytics:rec('Crash'),App:rec('App'),Filesystem:rec('FS'),Share:rec('Share')}};'''
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', locale='fr-FR')
+    ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(URL) else r.abort())
     ctx.add_init_script(NAT)
     ctx.add_init_script("if(!sessionStorage.getItem('seeded')){localStorage.setItem('carnet-fonte-v1',%s);sessionStorage.setItem('seeded','1')}" % json.dumps(json.dumps(dict(OLD_SAVE, plan={'0': 'r1', '3': 'r1'}))))
     pa = ctx.new_page(); pa.on('pageerror', lambda e: ERRS.append(str(e))); pa.goto(URL); pa.wait_for_timeout(2500)

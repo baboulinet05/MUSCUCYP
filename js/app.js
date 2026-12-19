@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='6.4';
+const APP_VERSION='6.5';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -143,6 +143,7 @@ const defaultState=()=>({v:1,settings:defaultSettings(),fav:[],friends:[],plan:{
 function load(){let r=null;try{r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(d&&Array.isArray(d.history))return{...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}}}}catch(e){}
   if(r)try{localStorage.setItem(KEY+'-illisible-'+Date.now(),r)}catch(e){}return null}
 let S=load()||defaultState();
+let knownHistory=historyIndex(S),knownRoutines=revisionIndex(S.routines);
 /* Fige l'horodatage tel que le miroir le portait au demarrage : un save() precoce le
    bousculerait en memoire et idbAdopt() croirait le miroir a jour. */
 const BOOT_SAVED=(S.settings&&S.settings.savedAt)||0;
@@ -152,12 +153,12 @@ let storageOK=true;
    le demarrage de l'appli, lui, est synchrone. On garde donc localStorage comme miroir
    pour un demarrage instantane, et IndexedDB comme stockage de reference : si le miroir
    sature, les donnees sont quand meme la, et idbAdopt() les reprend au demarrage suivant. */
-function save(){if(S.active)S.active.last=Date.now();
+function save(sync=true){trackEdits();if(sync&&S.active)S.active.last=Date.now();
   S.settings.savedAt=Date.now();
   const txt=JSON.stringify(S);
   try{localStorage.setItem(KEY,txt);storageOK=true}catch(e){storageOK=false;try{storageFull()}catch(e2){}}
   idbWrite(txt,S.settings.savedAt);
-  try{if(typeof widgetSync==='function')widgetSync()}catch(e){}try{if(typeof cloudDirty==='function')cloudDirty()}catch(e){}try{openSync()}catch(e){}}
+  try{if(typeof widgetSync==='function')widgetSync()}catch(e){}try{if(sync&&typeof cloudDirty==='function')cloudDirty()}catch(e){}try{openSync()}catch(e){}}
 
 /* Le stockage du navigateur est plafonné (environ 5 Mo). On prévient avant la saturation :
    une fois la limite atteinte, plus aucune séance ne peut être enregistrée. */
@@ -179,7 +180,7 @@ async function idbAdopt(){try{const db=await bkOpen();
     if(!rec||!rec.data)return;const vu=BOOT_SAVED;
     if(rec.t<=vu)return;const d=JSON.parse(rec.data);if(!d||!Array.isArray(d.history))return;
     const avant=S.history.length;
-    S={...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}};
+    S={...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}};rememberVersions();
     rebuildIndex();applyTheme();renderAll();
     const gagne=S.history.length-avant;
     /* Une ecriture mise en attente avant la reprise est construite sur l'etat perime :
@@ -488,7 +489,7 @@ function bodySorted(){return(S.body||[]).slice().sort((a,b)=>a.t-b.t)}
 function bodyDlg(){const last=bodySorted().pop();const d=new Date();const iso=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   openDlg({title:'Nouvelle pesée',html:`<div class="fld-row"><label class="fld"><span>Poids (kg)</span><input id="bw-kg" type="text" inputmode="decimal" autofocus placeholder="${last?fmt(last.kg):'ex. 78,5'}"></label><label class="fld"><span>Date</span><input id="bw-d" type="date" value="${iso}" max="${iso}"></label></div><p class="derr" id="bw-err" hidden></p>`,
   buttons:[{label:'Enregistrer',kind:'primary',fn:()=>{const kg=num($('#bw-kg').value);const dv=$('#bw-d').value;if(!(kg>20&&kg<400)){const e=$('#bw-err');e.textContent='Indique un poids entre 20 et 400 kg.';e.hidden=false;return false}
-    const [y,m,dd]=(dv||iso).split('-').map(Number);const t=new Date(y,m-1,dd,12).getTime();S.body=(S.body||[]).filter(b=>monday(b.t)!==monday(t)||new Date(b.t).toDateString()!==new Date(t).toDateString());S.body.push({id:uid(),t,kg});save();renderMain();renderDetail();flash('Pesée enregistrée')}},{label:'Annuler',kind:'soft'}]})}
+    const [y,m,dd]=(dv||iso).split('-').map(Number);const t=new Date(y,m-1,dd,12).getTime();for(const b of S.body||[])if(new Date(b.t).toDateString()===new Date(t).toDateString())S.removedItems=[...(S.removedItems||[]),'body/'+b.id];S.body=(S.body||[]).filter(b=>monday(b.t)!==monday(t)||new Date(b.t).toDateString()!==new Date(t).toDateString());S.body.push({id:uid(),t,kg});save();renderMain();renderDetail();flash('Pesée enregistrée')}},{label:'Annuler',kind:'soft'}]})}
 function bodyCardHTML(){const B=bodySorted();
   if(!B.length)return`<section class="card bodyc"><div class="bc-top"><div class="mini"><span class="k">Poids du corps</span><span class="v">—</span></div><button class="btn btn-soft sm" data-act="body-add">${icon('plus')}Pesée</button></div><p class="dtext" style="font-size:14px">Note ton poids une fois par semaine, le matin à jeun, pour suivre son évolution.</p></section>`;
   const last=B[B.length-1];const ref=B.filter(b=>b.t<=last.t-27*864e5).pop()||B[0];const dlt=last.kg-ref.kg;
@@ -758,10 +759,15 @@ function summaryDlg(rec){const n=rec.prs.length;
 const routineEx=w=>w.exercises.map(e=>({exId:e.exId,ss:e.ss||null,rest:e.rest??S.settings.rest,sets:e.sets.map(s=>({t:s.t,a:s.a||'',b:s.b||''}))}));
 function routineFrom(w){S.routines.push({id:uid(),name:w.name,exercises:routineEx(w)});save();renderMain()}
 function updateRoutineFrom(w){const r=S.routines.find(r=>r.id===w.routineId);if(r){r.exercises=routineEx(w);save();renderMain()}}
-function editRoutine(r){ui.draft={id:r.id,name:r.name,exercises:r.exercises.map(e=>({uid:uid(),exId:e.exId,ss:e.ss||null,rest:e.rest??S.settings.rest,note:'',sets:e.sets.map(s=>({t:s.t||'n',a:s.a===''||s.a==null?'':fmt(s.a),b:s.b===''||s.b==null?'':fmt(s.b)}))}))};ui.edMode='routine';ui.editorOpen=true;renderAll()}
+function editRoutine(r){ui.draft={id:r.id,base:JSON.stringify(r),name:r.name,exercises:r.exercises.map(e=>({uid:uid(),exId:e.exId,ss:e.ss||null,rest:e.rest??S.settings.rest,note:'',sets:e.sets.map(s=>({t:s.t||'n',a:s.a===''||s.a==null?'':fmt(s.a),b:s.b===''||s.b==null?'':fmt(s.b)}))}))};ui.edMode='routine';ui.editorOpen=true;renderAll()}
 function saveDraft(){const D=ui.draft;if(!D.exercises.length)return openDlg({title:'Routine vide',html:'<p class="dtext">Ajoute au moins un exercice avant d\'enregistrer.</p>',buttons:[{label:'OK',kind:'primary'}]});
   const r={id:D.id||uid(),name:D.name.trim()||'Ma routine',exercises:D.exercises.map(e=>({exId:e.exId,ss:e.ss||null,rest:e.rest,sets:e.sets.map(s=>({t:s.t,a:isNaN(num(s.a))?'':num(s.a),b:isNaN(num(s.b))?'':num(s.b)}))}))};
-  const i=S.routines.findIndex(x=>x.id===r.id);if(i>=0&&S.routines[i].prog)r.prog=S.routines[i].prog;if(i>=0)S.routines[i]=r;else S.routines.push(r);
+  let i=S.routines.findIndex(x=>x.id===r.id);
+  if(D.id&&D.base&&JSON.stringify(S.routines[i])!==D.base){
+    // L'autre appareil a changé ou supprimé la routine pendant l'édition.
+    r.id=uid();r.name+=' '+TR('(conflit)');i=-1
+  }
+  if(i>=0&&S.routines[i].prog)r.prog=S.routines[i].prog;if(i>=0)S.routines[i]=r;else S.routines.push(r);
   ui.draft=null;ui.editorOpen=false;ui.edMode='workout';save();ui.tab='seance';renderAll();flash('Routine enregistrée')}
 function closeDraft(){ui.draft=null;ui.editorOpen=false;ui.edMode='workout';renderAll()}
 
@@ -959,21 +965,21 @@ function createExerciseDlg(prefill,muscle){
     if(ui.picker){if(ui.picker.mode==='replace'){replaceWith(id);return}ui.picker.sel.push(id);ui.picker.q='';ui.picker.muscle='Tous';renderPicker(true)}else{ui.xq='';renderMain()}}},{label:'Annuler',kind:'soft'}]})}
 function markExport(){S.settings.lastExport=Date.now();save();renderMain()}
 function copyText(txt){try{navigator.clipboard.writeText(txt).then(()=>{flash('Copié dans le presse-papiers');markExport()},()=>{const ta=$('#exp');if(ta){ta.focus();ta.select()}flash('Sélectionné : copie-le manuellement')})}catch(e){const ta=$('#exp');if(ta){ta.focus();ta.select()}}}
-async function download(txt){const name=`carnet-fonte-${new Date().toISOString().slice(0,10)}.json`;try{const f=new File([txt],name,{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});markExport();return}}catch(e){if(e&&e.name==='AbortError')return}markExport();try{const b=new Blob([txt],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`carnet-fonte-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}catch(e){flash('Téléchargement impossible ici : utilise Copier')}}
+async function download(txt){const name=`carnet-fonte-${new Date().toISOString().slice(0,10)}.json`;try{const f=new File([txt],name,{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});markExport();return}}catch(e){if(e&&e.name==='AbortError')return}try{const b=new Blob([txt],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`carnet-fonte-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();markExport();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}catch(e){flash('Téléchargement impossible ici : utilise Copier')}}
 function applyImport(txt){let d;try{d=JSON.parse(txt)}catch(e){return flash('Ce texte n\'est pas une sauvegarde valide')}
-  if(!d||!Array.isArray(d.history)||!Array.isArray(d.routines))return flash('Sauvegarde non reconnue');
+  try{checkedBackup(d)}catch(e){return flash(e.message)}
   const n=`${d.history.length} séance(s) et ${d.routines.length} routine(s)`;
   openDlg({title:'Importer cette sauvegarde',
     html:`<p class="dtext">Elle contient ${n}.</p>
       <p class="dtext"><b>Fusionner</b> ajoute ce qui manque et ne supprime rien : c'est le bon choix quand tu as utilisé deux appareils chacun de son côté.</p>
       <p class="dtext"><b>Remplacer</b> efface tes données actuelles au profit de celles-ci.</p>`,
     buttons:[
-      {label:'Fusionner',kind:'primary',fn:async()=>{await bkSave('fusion');mergeImport(d)}},
-      {label:'Remplacer',kind:'danger',fn:async()=>{await bkSave('import');S={...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}};rebuildIndex();save();ui.tab='historique';renderAll();flash('Sauvegarde importée')}},
+      {label:'Fusionner',kind:'primary',fn:async()=>{if(!await checkpoint('fusion'))return;mergeImport(d)}},
+      {label:'Remplacer',kind:'danger',fn:async()=>{if(!await checkpoint('import'))return;S={...defaultState(),...d,...restoredState(d),settings:localSettings(d),active:S.active||d.active};rebuildIndex();save();ui.tab='historique';renderAll();flash('Sauvegarde importée')}},
       {label:'Annuler',kind:'soft'}]})}
 
 /* Fusion de deux sauvegardes. Rien n'est jamais supprimé : on ajoute ce qui manque,
-   et en cas de conflit d'identifiant on garde la version déjà présente sur l'appareil.
+   les routines divergentes utilisent le même suivi de révisions que la synchro.
    Sans ça, travailler sur le téléphone puis sur le web fait perdre un des deux côtés. */
 function mergeImport(d){
   const cle=(a,k)=>new Map((a||[]).filter(x=>x&&x[k]!=null).map(x=>[x[k],x]));
@@ -981,9 +987,13 @@ function mergeImport(d){
     for(const x of (inc||[])) if(x&&x[k]!=null&&!m.has(x[k])){m.set(x[k],x);n++}
     return[[...m.values()],n]};
   let add={};
+  Object.assign(S,restoredState(d,true));
   [S.history,add.h]=ajout(S.history,d.history,'id');
   S.history.sort((a,b)=>b.start-a.start);
-  [S.routines,add.r]=ajout(S.routines,d.routines,'id');
+  const before=S.routines.length;
+  S.routines=mergeVersions(S.routines,d.routines||[],new Set(),true);
+  add.r=S.routines.length-before;
+  knownRoutines=revisionIndex(S.routines);
   [S.custom,add.c]=ajout(S.custom,d.custom,'id');
   [S.body,add.b]=ajout(S.body,d.body,'id');
   [S.measures,add.m]=ajout(S.measures,d.measures,'id');
@@ -1006,7 +1016,7 @@ const ACTS={
   'start-routine'(id){const r=S.routines.find(r=>r.id===id);if(r)ensureNoActive(()=>startFrom(r,r.id))},
   'routine-menu'(id){const i=S.routines.findIndex(r=>r.id===id),r=S.routines[i];if(!r)return;
     openSheet(r.name,[{label:'Modifier la routine',fn:()=>editRoutine(r)},{label:'Partager avec un collègue',fn:()=>shareRoutine(r)},{label:'Dupliquer',fn:()=>{S.routines.splice(i+1,0,{...clone(r),id:uid(),name:r.name+' (copie)',prog:undefined});save();renderMain()}},
-      {label:'Supprimer',danger:true,fn:()=>confirmDlg('Supprimer la routine ?',`« ${r.name} » sera supprimée. Ton historique ne change pas.`,'Supprimer',()=>{S.routines=S.routines.filter(x=>x.id!==id);save();renderMain()})}])},
+      {label:'Supprimer',danger:true,fn:()=>confirmDlg('Supprimer la routine ?',`« ${r.name} » sera supprimée. Ton historique ne change pas.`,'Supprimer',()=>{S.removedItems=[...(S.removedItems||[]),'routines/'+id];S.routines=S.routines.filter(x=>x.id!==id);save();renderMain()})}])},
   'import-routine'(){importRoutineDlg()},
   chrono(u){const E=findE(u);if(!E)return;const i=E.sets.findIndex(z=>!z.done);if(i<0)return flash('Toutes les séries sont validées : ajoute une série');chronoStart(u,i)},
   'neg-open'(m){ui.tab='exercices';ui.xMuscle=m;ui.xq='';ui.xEquip='';renderMain()},
@@ -1049,7 +1059,7 @@ const ACTS={
   'x-muscle'(m){ui.xMuscle=m;renderMain();const c=$('#main .chip.on');if(c)c.scrollIntoView({inline:'center',block:'nearest'})},
   'x-open'(id){pushDetail({kind:'ex',id})},
   'x-create'(){createExerciseDlg(ui.xq,MUSCLES.includes(ui.xMuscle)?ui.xMuscle:'')},
-  'x-del'(id){confirmDlg('Supprimer cet exercice ?','Il disparaîtra de l\'annuaire. Les séances passées gardent leurs séries.','Supprimer',()=>{S.custom=S.custom.filter(x=>x.id!==id);rebuildIndex();save();ui.detail.pop();renderAll()})},
+  'x-del'(id){confirmDlg('Supprimer cet exercice ?','Il disparaîtra de l\'annuaire. Les séances passées gardent leurs séries.','Supprimer',()=>{S.removedItems=[...(S.removedItems||[]),'custom/'+id];S.custom=S.custom.filter(x=>x.id!==id);rebuildIndex();save();ui.detail.pop();renderAll()})},
   'hist-open'(id){pushDetail({kind:'w',id})},
   'goal-set'(id){goalDlg(id)},
   'toggle-suggest'(){S.settings.suggest=!S.settings.suggest;save();renderMain()},
@@ -1057,7 +1067,7 @@ const ACTS={
   'm-nav'(d){ui.mOff=Math.max(0,(ui.mOff||0)+(+d));renderMain()},
   'meas-add'(k){measDlg(k||'Bras')},
   'meas-open'(k){pushDetail({kind:'meas',id:k})},
-  'meas-del'(id){confirmDlg('Supprimer cette mesure ?','Elle sera retirée de ton suivi.','Supprimer',()=>{S.measures=S.measures.filter(x=>x.id!==id);save();renderDetail();renderMain()})},
+  'meas-del'(id){confirmDlg('Supprimer cette mesure ?','Elle sera retirée de ton suivi.','Supprimer',()=>{S.removedItems=[...(S.removedItems||[]),'measures/'+id];S.measures=S.measures.filter(x=>x.id!==id);save();renderDetail();renderMain()})},
   'w-share'(id){const w=S.history.find(w=>w.id===id);if(w)shareImage(w)},
   'install-help'(){installShown=false;maybeInstallPrompt(true)},
   'undo-set'(){const L=lastDeleted;if(!L)return;const E=findE(L.u);if(E){E.sets.splice(Math.min(L.i,E.sets.length),0,L.set);save();renderEditor();updateStats()}lastDeleted=null;$('#toast').hidden=true},
@@ -1074,25 +1084,38 @@ const ACTS={
   'onb-restore'(){S.settings.onboarded=1;save();ui.detail=[];renderDetail();ui.tab='reglages';renderMain()},
   'onb-redo'(){onbStart()},
   'fb-login'(){fbSignIn()},'fb-push'(){if(!fbOn()){flash('Connexion à Google en cours, réessaie dans un instant');return}fbPush('flash')},
-  'fb-pull'(){openDlg({title:'Récupérer la sauvegarde ?',html:'<p class="dtext">Les données de ce téléphone seront remplacées par la dernière sauvegarde de ton compte Google.</p>',buttons:[{label:'Récupérer',kind:'danger',fn:async()=>{try{const d=await fbRead();applyCloud(d);flash('Données récupérées')}catch(e){openDlg({title:'Récupération impossible',html:`<p class="dtext">${esc(/introuvable/.test(e.message)?'Aucune sauvegarde sur ce compte.':fbErr(e))}</p>`,buttons:[{label:'OK',kind:'primary'}]})}}},{label:'Annuler',kind:'soft'}]})},
+  async 'fb-pull'(){
+    if(!fbOn())return flash('Connexion requise');
+    const owner=fbUser.uid;
+    try{
+      const data=await fbRead();
+      if(!fbOn()||fbUser.uid!==owner)return;
+      if(!data)return flash('Aucune sauvegarde sur ce compte.');
+      fbConflict(data.history.length)
+    }catch(e){flash(fbErr(e))}
+  },
+  'gist-migrate'(){migrateGist()},
   'fb-delete'(){confirmDlg('Supprimer ton compte ?','Ta sauvegarde en ligne et ton profil du classement seront définitivement supprimés. Tes séances restent sur ce téléphone.','Supprimer définitivement',()=>fbDeleteAccount())},
   'fb-off'(){confirmDlg('Se déconnecter de Google ?','Ta sauvegarde reste sur ton compte. Ce téléphone arrêtera simplement de se synchroniser.','Se déconnecter',()=>fbSignOut())},
-  'cloud-push'(){cloudPush(true)},
+  'cloud-push'(){
+    if(S.settings.gistPaused&&!S.settings.fbUid)return confirmDlg('Reprendre GitHub ?','Les prochaines sauvegardes modifieront de nouveau ce Gist.','Reprendre',()=>{S.settings.gistPaused=false;save(false);cloudPush(true)});
+    cloudPush(true)
+  },
   'sync-retry'(){flash('Envoi en cours…');fbPush('flash')},
   'sync-later'(){S.settings.syncNag=Date.now()+2*864e5;save();renderMain()},
-  'cloud-pull'(){openDlg({title:'Récupérer depuis le cloud ?',html:'<p class="dtext">Les données de ce téléphone seront remplacées par ta dernière sauvegarde GitHub.</p>',buttons:[{label:'Récupérer',kind:'danger',fn:async()=>{try{const d=await cloudRead(S.settings.gistId);applyCloud(d);flash('Données récupérées')}catch(e){openDlg({title:'Échec',html:`<p class="dtext">${esc(e.message)}</p>`,buttons:[{label:'OK',kind:'primary'}]})}}},{label:'Annuler',kind:'soft'}]})},
+  'cloud-pull'(){openDlg({title:'Récupérer depuis le cloud ?',html:'<p class="dtext">Les séances manquantes seront ajoutées depuis GitHub.</p>',buttons:[{label:'Récupérer',kind:'danger',fn:async()=>{try{const d=await cloudRead(S.settings.gistId);await applyCloud(d)}catch(e){openDlg({title:'Échec',html:`<p class="dtext">${esc(e.message)}</p>`,buttons:[{label:'OK',kind:'primary'}]})}}},{label:'Annuler',kind:'soft'}]})},
   'cloud-off'(){confirmDlg('Déconnecter GitHub ?','La sauvegarde reste sur ton GitHub. Ce téléphone arrêtera simplement de se synchroniser.','Déconnecter',()=>{setGhToken('');S.settings.gistId='';S.settings.ghLogin='';save();renderMain()})},
   'bkp-later'(){S.settings.backupSnooze=Date.now()+3*864e5;save();renderMain()},
   'body-add'(){bodyDlg()},
   'body-open'(){pushDetail({kind:'body'})},
-  'body-del'(id){confirmDlg('Supprimer cette pesée ?','Elle sera retirée de ton suivi.','Supprimer',()=>{S.body=S.body.filter(b=>b.id!==id);save();renderDetail();renderMain()})},
+  'body-del'(id){confirmDlg('Supprimer cette pesée ?','Elle sera retirée de ton suivi.','Supprimer',()=>{S.removedItems=[...(S.removedItems||[]),'body/'+id];S.body=S.body.filter(b=>b.id!==id);save();renderDetail();renderMain()})},
   'cal-nav'(d){const now=new Date();const m=ui.calMonth?new Date(ui.calMonth):new Date(now.getFullYear(),now.getMonth(),1);m.setMonth(m.getMonth()+(+d));ui.calMonth=m.getTime();renderMain()},
   'cal-day'(k){const[y,mo,d]=k.split('-').map(Number);const L=S.history.filter(w=>{const x=new Date(w.start);return x.getFullYear()===y&&x.getMonth()===mo&&x.getDate()===d});
     if(L.length===1)return pushDetail({kind:'w',id:L[0].id});openSheet(cap(fmtDay(new Date(y,mo,d).getTime())),L.map(w=>({label:`${w.name} · ${fmtHour(w.start)}`,fn:()=>pushDetail({kind:'w',id:w.id})})))},
   'd-close'(){ui.detail.pop();renderDetail();renderRestBar()},
   'w-redo'(id){const w=S.history.find(w=>w.id===id);if(w)ensureNoActive(()=>startFrom({name:w.name,exercises:w.exercises},null))},
   'w-routine'(id){const w=S.history.find(w=>w.id===id);if(w){routineFrom(w);flash('Routine créée')}},
-  'w-del'(id){confirmDlg('Supprimer la séance ?','Elle sera retirée de ton historique et de tes records.','Supprimer',()=>{S.history=S.history.filter(w=>w.id!==id);save();ui.detail.pop();renderAll()})},
+  'w-del'(id){confirmDlg('Supprimer la séance ?','Elle sera retirée de ton historique et de tes records.','Supprimer',()=>{forgetWorkout(id);save();ui.detail.pop();renderAll()})},
   'rest-adj'(d){const r=S.active&&S.active.rest;if(!r)return;d=+d;r.end+=d*1000;r.total=Math.max(1,r.total+d);if(r.end<=Date.now())S.active.rest=null;save();renderRestBar();tick();restSync()},
   'rest-skip'(){if(S.active)S.active.rest=null;save();renderRestBar();renderResume();restSync()},
   'month-pdf'(k){monthPdf(k)},
@@ -1115,9 +1138,10 @@ const ACTS={
   'rp-pick'(id){replaceWith(id)},
   'lb-setup'(){lbSetupDlg()},'lb-add'(){lbAddDlg()},'lb-invite'(){lbInviteDlg()},'lb-refresh'(){lbRefresh(true);flash('Actualisation…')},
   'lb-tab'(k){ui.lbTab=k;renderDetail()},'lb-sort'(t,k){ui.lbSort=Object.assign({},ui.lbSort,{[t]:k});try{localStorage.setItem('fonte-lbsort',JSON.stringify(ui.lbSort))}catch(e){}renderDetail()},
-  'lb-del'(id){const f=(S.friends||[]).find(f=>f.id===id);confirmDlg('Retirer ce pote ?',`${(lbFriends[id]&&lbFriends[id].p&&lbFriends[id].p.name)||(f&&f.name)||'Ce pote'} ne sera plus dans ton classement.`,'Retirer',()=>{S.friends=S.friends.filter(f=>f.id!==id);save();renderDetail()})},
-  'lb-off'(){confirmDlg('Quitter le classement ?','Ton profil public sera supprimé et tes potes ne verront plus tes stats.','Quitter',async()=>{const id=S.settings.lbGist,wasFb=S.settings.lbFb;S.settings.lbGist='';S.settings.lbFb=false;save();renderDetail();if(wasFb&&fbOn()){try{await FB.fs.deleteDoc(FB.fs.doc(FB.D,'profiles',fbUser.uid))}catch(e){}}if(id){try{await gh('/gists/'+id,{method:'DELETE'})}catch(e){}}flash('Tu as quitté le classement')})},
+  'lb-del'(id){const f=(S.friends||[]).find(f=>f.id===id);confirmDlg('Retirer ce pote ?',`${(lbFriends[id]&&lbFriends[id].p&&lbFriends[id].p.name)||(f&&f.name)||'Ce pote'} ne sera plus dans ton classement.`,'Retirer',async()=>{if(!isGist(id)){if(!fbOn())return flash('Connexion requise');try{const b=FB.fs.writeBatch(FB.D);revokePair(b,fbUser.uid,id);await b.commit()}catch(e){return flash('Retrait non enregistré')}}delete lbFriends[id];S.friends=S.friends.filter(f=>f.id!==id);save();renderDetail()})},
+  'lb-off'(){confirmDlg('Quitter le classement ?','Ton profil sera supprimé et tes potes ne verront plus tes stats.','Quitter',async()=>{const id=S.settings.lbGist,wasFb=S.settings.lbFb;if(wasFb)try{await lbLeave()}catch(e){return flash('Retrait non enregistré')}S.settings.lbGist='';S.settings.lbFb=false;save();renderDetail();if(id){try{await gh('/gists/'+id,{method:'DELETE'})}catch(e){}}flash('Tu as quitté le classement')})},
   'lb-open'(){pushDetail({kind:'lb'});lbRefresh()},
+  'lb-accept'(id){lbAnswer(id,true)},'lb-decline'(id){lbAnswer(id,false)},'lb-request'(id){lbNotify(id).then(ok=>flash(ok?'Invitation envoyée':'Connexion requise')).catch(()=>flash('Envoi impossible'))},
 
   'toggle-rare'(){S.settings.showRare=!S.settings.showRare;save();renderMain()},
   'dl-media'(){downloadMedia();const e=$('#dl-lbl');if(e)e.textContent='Téléchargement…'},
@@ -1125,12 +1149,12 @@ const ACTS={
   'toggle-remind'(){const R=S.settings.remind=Object.assign({at:'18:00'},S.settings.remind);R.on=!R.on;save();renderMain();if(R.on)askNotif();remindSync();if(R.on)flash('Rappels activés')},
   'toggle-crash'(){S.settings.noCrash=!S.settings.noCrash;save();renderMain();crashSetup()},
   'toggle-sound'(){S.settings.sound=!S.settings.sound;save();renderMain();if(S.settings.sound){ensureAudio();beep()}},
-  export(){const txt=JSON.stringify(S);openDlg({title:'Exporter mes données',html:`<p class="dtext">Garde ce texte ou ce fichier en lieu sûr. Il contient tes séances, routines et exercices perso.</p><textarea id="exp" class="ta" readonly rows="5">${esc(txt)}</textarea>`,
+  export(){const txt=JSON.stringify(portable(S));openDlg({title:'Exporter mes données',html:`<p class="dtext">Garde ce texte ou ce fichier en lieu sûr. Il contient tes séances, routines et exercices perso.</p><textarea id="exp" class="ta" readonly rows="5">${esc(txt)}</textarea>`,
     buttons:[{label:'Copier',kind:'primary',fn:()=>{copyText(txt);return false}},...(NATIVE?[{label:'Enregistrer le fichier',kind:'soft',fn:()=>{nativeExport(txt);return false}}]:document.querySelector('link[rel="manifest"]')?[{label:'Télécharger le fichier',kind:'soft',fn:()=>{download(txt);return false}}]:[]),{label:'Fermer',kind:'soft'}]})},
   'import-file'(){$('#fileIn').click()},
   'hevy-file'(){$('#hevyIn').click()},
   'import-paste'(){openDlg({title:'Coller une sauvegarde',html:`<p class="dtext">Colle ici le texte exporté depuis l'app.</p><textarea id="imp" class="ta" rows="6" autofocus></textarea>`,buttons:[{label:'Importer',kind:'primary',fn:()=>{const v=$('#imp').value.trim();if(!v)return false;applyImport(v)}},{label:'Annuler',kind:'soft'}]})},
-  wipe(){confirmDlg('Tout effacer ?','Séances, routines et exercices perso seront supprimés de ce téléphone. Exporte d\'abord si tu veux les garder.','Tout effacer',async()=>{await bkSave('effacement');S=defaultState();rebuildIndex();save();ui.editorOpen=false;ui.picker=null;ui.detail=[];renderAll();flash('Données effacées')})},
+  wipe(){confirmDlg('Tout effacer ?','Séances, routines et exercices perso seront supprimés de ce téléphone. Exporte d\'abord si tu veux les garder.','Tout effacer',async()=>{if(!await checkpoint('effacement'))return;S=defaultState();rebuildIndex();save();ui.editorOpen=false;ui.picker=null;ui.detail=[];renderAll();flash('Données effacées')})},
   modal(i){const m=MODAL;if(!m)return;const it=(m.kind==='sheet'?m.items:m.buttons)[+i];if(!it)return;if(m.kind==='sheet'){closeDlg();it.fn&&it.fn();return}const r=it.fn?it.fn():undefined;if(r!==false&&MODAL===m)closeDlg()},
   'modal-close'(){closeDlg()}
 };
@@ -1400,13 +1424,29 @@ function vidDlg(id){const X=ex(id),cur=(S.vids||{})[id]||'';openDlg({title:'Vid�
 
 /* ================= Compte Google (Firebase) =================
    Connexion Google, sauvegarde de toutes les données dans Firestore (users/{uid}, découpée en morceaux),
-   profil public du classement dans profiles/{uid}. Le SDK n'est chargé que si on s'en sert. */
+   profil du classement dans profiles/{uid}. Le SDK n'est chargé que si on s'en sert. */
 const FB_CFG={apiKey:"AIzaSyB0fistX1NNnG_HcausCgfNKbSyRd13eZo",authDomain:"carnet-de-fonte-472c8.firebaseapp.com",projectId:"carnet-de-fonte-472c8",storageBucket:"carnet-de-fonte-472c8.firebasestorage.app",messagingSenderId:"812422167533",appId:"1:812422167533:web:3897c46ed8f069cc4a05e4"};
-const FB_V='13.1.0',FB_CHUNK=700000;
+const FB_V='13.1.0',FB_CHUNK=300000;
+let fbSession=0;
 let FB=null,fbUser=null,fbTimer=null,fbBusy=false,fbPending=false,fbReady=null;
-const fbOn=()=>!!(fbUser&&S.settings.fbUid&&fbUser.uid===S.settings.fbUid);
-function fbFlag(v){try{v?localStorage.setItem('fonte-fb','1'):localStorage.removeItem('fonte-fb')}catch(e){}}
-function fbWanted(){try{return localStorage.getItem('fonte-fb')==='1'}catch(e){return false}}
+// L'ancien indicateur "1" permet de retrouver la session 6.4, jamais d'autoriser
+// une écriture. L'accord reste sur cet appareil, séparé du contenu des sauvegardes.
+function fbBinding(){try{return localStorage.getItem('fonte-fb')||''}catch(e){return ''}}
+function fbWanted(){const key=fbBinding();return key==='1'||key.startsWith('uid:')}
+function fbFlag(v){
+  try{
+    if(v)localStorage.setItem('fonte-fb','uid:'+S.settings.fbUid);
+    else localStorage.removeItem('fonte-fb')
+  }catch(e){if(v)throw new Error('Impossible de mémoriser le compte sur cet appareil.')}
+}
+const fbOn=()=>!!(fbUser&&fbUser.uid===S.settings.fbUid&&fbBinding()==='uid:'+fbUser.uid);
+function fbSessionChanged(u){
+  if(fbUser?.uid!==u?.uid){
+    fbSession++;lbFriends={};lbRequests=[];
+    clearTimeout(fbTimer);fbTimer=null;fbPending=false
+  }
+  fbUser=u||null
+}
 /* Le SDK est d'abord cherché chez nous : une appli installée n'arrive pas toujours à
    charger un module servi par un autre domaine, et un filtrage DNS ou un bloqueur
    suffisait à rendre la connexion Google impossible. Les deux hébergeurs publics
@@ -1457,7 +1497,7 @@ function fbLoad(){if(fbReady)return fbReady;
     return new Promise(ok=>{let first=true;
       const fini=raison=>{if(!first)return;first=false;FB_LOG.push('auth : '+raison+' en '+(Date.now()-t0)+' ms');ok(FB)};
       const t=setTimeout(()=>fini('pas d\'etat initial'),4000);
-      au.onAuthStateChanged(FB.A,u=>{fbUser=u||null;clearTimeout(t);fini('pret');if(ui.tab==='reglages')renderMain()})})})
+      au.onAuthStateChanged(FB.A,u=>{fbSessionChanged(u);clearTimeout(t);fini('pret');if(ui.tab==='reglages')renderMain()})})})
     .catch(e=>{fbReady=null;throw new Error('Impossible de joindre Google. Vérifie ta connexion, un bloqueur de publicités ou un filtrage DNS.')});return fbReady}
 const NATIVE_G=()=>!!(NATIVE&&CP.FirebaseAuthentication);
 async function fbNativeCred(){const r=await CP.FirebaseAuthentication.signInWithGoogle();const t=r&&r.credential&&r.credential.idToken;if(!t)throw new Error('Connexion Google annulée.');return FB.au.GoogleAuthProvider.credential(t)}
@@ -1485,33 +1525,259 @@ function fbErr(e){const c=e&&e.code||'';if(/unauthorized-domain/.test(c))return'
   if(/delai-google/.test(c))return'La fenêtre Google ne revient pas vers l\'appli : le schéma d\'URL de retour n\'est pas reconnu.';
   if(/delai-firebase/.test(c))return'Google a répondu, mais Firebase n\'a pas validé la connexion.';
   if(/network/.test(c))return'Pas de connexion internet.';return(e&&e.message)||'Erreur inconnue.'}
-async function fbAfterLogin(u){fbUser=u;S.settings.fbUid=u.uid;S.settings.fbEmail=u.email||'';S.settings.fbName=u.displayName||'';fbFlag(true);save();
-  let d=null;try{d=await fbRead()}catch(e){if(!/introuvable/.test(e.message))throw e}
-  if(!d){await fbPush(true);renderMain();return openDlg({title:'Compte Google connecté',html:`<p class="dtext">Connecté avec <b>${esc(u.email||'ton compte Google')}</b>. Tes données sont maintenant sauvegardées automatiquement après chaque modification.</p>`,buttons:[{label:'Super',kind:'primary'}]})}
-  const n=(d.history||[]).length;if(!S.history.length){applyCloud(d);return flash(`${n} séance${n>1?'s':''} restaurée${n>1?'s':''}`)}
-  openDlg({title:'Sauvegarde trouvée',html:`<p class="dtext">Ton compte Google contient déjà une sauvegarde : <b>${n} séance${n>1?'s':''}</b>. Ce téléphone en a <b>${S.history.length}</b>.</p>`,
-    buttons:[{label:'Récupérer la sauvegarde',kind:'primary',fn:()=>{applyCloud(d);flash('Données récupérées')}},{label:'Garder ce téléphone',kind:'soft',fn:()=>{fbPush('force')}}]})}
-async function fbPush(manual){if(!fbOn())return;if(manual==='force')fbConflictShown=false;if(fbBusy){fbPending=true;return}fbBusy=true;clearTimeout(fbTimer);
-  try{const{fs,D}=FB,uid=fbUser.uid,txt=cloudPayload(),parts=[];for(let i=0;i<txt.length;i+=FB_CHUNK)parts.push(txt.slice(i,i+FB_CHUNK));
-    const meta=await fs.getDoc(fs.doc(D,'users',uid));const oldN=meta.exists()?(meta.data().n||0):0;
-    const cloudN=meta.exists()?(meta.data().sessions||0):0,locN=S.history.length;if(manual!=='force'&&cloudN>0&&(locN===0||(cloudN-locN>=3&&locN<cloudN/2))){fbBusy=false;fbPending=false;return fbConflict(cloudN)}
-    const bt=fs.writeBatch(D);parts.forEach((p,i)=>bt.set(fs.doc(D,'users',uid,'chunks',String(i)),{d:p}));for(let i=parts.length;i<oldN;i++)bt.delete(fs.doc(D,'users',uid,'chunks',String(i)));
-    bt.set(fs.doc(D,'users',uid),{n:parts.length,saved:Date.now(),ver:APP_VERSION,sessions:S.history.length});await bt.commit();
-    S.settings.lastSync=Date.now();S.settings.lastExport=Date.now();S.settings.syncFail=0;S.settings.syncErr='';try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(manual===true&&ui.tab==='reglages')renderMain();if(manual==='flash')flash('Sauvegardé sur ton compte Google')}
-  /* une synchro ratée était invisible : c'est comme ça qu'un mois entier a pu ne jamais
-     partir. On garde la trace de l'échec pour pouvoir prévenir au bout de quelques jours. */
-  catch(e){S.settings.syncFail=Date.now();S.settings.syncErr=fbErr(e);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e2){}
-    if(manual)openDlg({title:'Sauvegarde impossible',html:`<p class="dtext">${esc(fbErr(e))}</p>`,buttons:[{label:'OK',kind:'primary'}]})}
-  finally{fbBusy=false;if(fbPending){fbPending=false;fbTimer=setTimeout(()=>fbPush(),3000)}}}
-let fbConflictShown=false;
-function fbConflict(cloudN){if(fbConflictShown)return;fbConflictShown=true;const n=S.history.length;
-  openDlg({title:'Sauvegarde Google trouvée',html:`<p class="dtext">Ton compte Google contient <b>${cloudN} séance${cloudN>1?'s':''}</b>, ce téléphone <b>${n}</b>. Pour ne rien perdre, la sauvegarde Google n'a pas été remplacée.</p>`,
-    buttons:[{label:'Récupérer mes séances',kind:'primary',fn:async()=>{try{const d=await fbRead();applyCloud(d);const k=(d.history||[]).length;flash(`${k} séance${k>1?'s':''} restaurée${k>1?'s':''}`)}catch(e){openDlg({title:'Récupération impossible',html:`<p class="dtext">${esc(fbErr(e))}</p>`,buttons:[{label:'OK',kind:'primary'}]})}}},
-      {label:'Plus tard',kind:'soft'},{label:'Remplacer par ce téléphone',kind:'soft',fn:()=>confirmDlg('Remplacer la sauvegarde Google ?',`Les ${cloudN} séances de ton compte Google seront remplacées par les ${n} de ce téléphone.`,'Remplacer',()=>{fbConflictShown=false;fbPush('force')})}]})}
-async function fbRead(){await fbLoad();const{fs,D}=FB,uid=fbUser.uid;const m=await fs.getDoc(fs.doc(D,'users',uid));if(!m.exists())throw new Error('introuvable');
-  const n=m.data().n||0;const P=await Promise.all(Array.from({length:n},(_,i)=>fs.getDoc(fs.doc(D,'users',uid,'chunks',String(i)))));const txt=P.map(x=>x.exists()?x.data().d:'').join('');const j=JSON.parse(txt);return j.data||j}
+// Seule une action explicite crée une suppression. Une liste incomplète ne suffit pas.
+function forgetWorkout(id){
+  S.restoreRequests=(S.restoreRequests||[]).filter(([key])=>key!==id);
+  S.deletedWorkouts=[...new Set([...(S.deletedWorkouts||[]),id])];
+  S.history=S.history.filter(w=>w.id!==id)
+}
+function historyIndex(data){return revisionIndex(data.history)}
+function revisionIndex(items){return new Map(items.filter(Boolean).map(x=>[x.id,JSON.stringify(x)]))}
+// Deux routines 6.4 de même identifiant peuvent déjà diverger. On mémorise
+// leur contenu initial exact une fois, puis les éditions utilisent des identifiants.
+function revisionOf(item,routines){
+  return item.revision||(routines?'6.4:'+JSON.stringify(item):'legacy')
+}
+function trackList(items,known,routines=false){
+  const next=revisionIndex(items);
+  for(const item of items){
+    const previous=known.get(item.id);
+    if(previous&&previous!==next.get(item.id)){
+      const old=JSON.parse(previous);
+      item.parents=[...(old.parents||[]),revisionOf(old,routines)];
+      item.revision=uid();next.set(item.id,JSON.stringify(item))
+    }
+  }
+  return next
+}
+function trackEdits(){
+  knownHistory=trackList(S.history,knownHistory);
+  knownRoutines=trackList(S.routines,knownRoutines,true)
+}
+function rememberVersions(){
+  knownHistory=historyIndex(S);knownRoutines=revisionIndex(S.routines)
+}
+// Les marqueurs 6.5 d'origine correspondent à la génération zéro. Une restauration
+// volontaire ouvre une nouvelle génération. Une suppression ultérieure reste prioritaire
+// dans cette génération, même si un appareil resté hors ligne renvoie sa vieille copie.
+function generations(a,b){
+  const out=new Map(a.workoutEpochs||[]);
+  for(const [id,n] of b.workoutEpochs||[])out.set(id,Math.max(n,out.get(id)||0));
+  return out
+}
+function restoredState(d,onlyMissing=false){
+  const current=new Set(S.history.map(w=>w.id)),removed=new Set(S.deletedWorkouts||[]);
+  const epochs=new Map(S.workoutEpochs||[]),incoming=new Map(d.workoutEpochs||[]),requests=new Map(S.restoreRequests||[]);
+  const rows=new Set(d.history.map(w=>w.id));
+  if(!onlyMissing){
+    for(const id of requests.keys())if(!rows.has(id))requests.delete(id)
+  }
+  for(const id of rows){
+    if(onlyMissing&&current.has(id))continue;
+    const n=Math.max(epochs.get(id)||0,incoming.get(id)||0);
+    if(removed.delete(id))epochs.set(id,n+1);
+    else if(n)epochs.set(id,n);
+    // Conserver l'intention localement jusqu'à la lecture transactionnelle des
+    // suppressions encore inconnues de cet appareil. Jamais dans les exports.
+    requests.set(id,uid())
+  }
+  return{deletedWorkouts:[...removed],workoutEpochs:[...epochs],restoreRequests:[...requests]}
+}
+function mergeVersions(first,second,removed,routines=false){
+  const rows=new Map();
+  for(const item of [...first,...second]){
+    if(removed.has(item.id))continue;
+    const prev=rows.get(item.id);
+    if(!prev){rows.set(item.id,item);continue}
+    if(JSON.stringify(prev)===JSON.stringify(item))continue;
+    const left=revisionOf(prev,routines),right=revisionOf(item,routines);
+    if((prev.parents||[]).includes(right))continue;
+    if((item.parents||[]).includes(left)){rows.set(item.id,item);continue}
+    // Deux branches indépendantes. Le document principal acquitte les deux révisions
+    // pour que le prochain passage d'un appareil ancien ne crée pas une autre copie.
+    const content=({revision,parents,...rest})=>JSON.stringify(rest);
+    if(content(prev)!==content(item)){
+      const copy={...item,id:uid()};
+      if(routines)copy.name=(item.name||'Routine')+' '+TR('(conflit)');
+      rows.set(copy.id,copy)
+    }
+    rows.set(item.id,{...prev,revision:uid(),parents:[...new Set([...(prev.parents||[]),...(item.parents||[]),left,right])]})
+  }
+  return [...rows.values()]
+}
+function mergeSessions(local,remote){
+  const a=new Map(local.workoutEpochs||[]),b=new Map(remote.workoutEpochs||[]);
+  const epochs=generations(local,remote),removed=new Set();
+  const requested=new Map(local.restoreRequests||[]);
+  const remoteDeleted=new Set(remote.deletedWorkouts||[]);
+  for(const {id} of local.history){
+    if(requested.has(id)&&remoteDeleted.has(id)&&(a.get(id)||0)<=(b.get(id)||0)){
+      const next=(b.get(id)||0)+1;
+      a.set(id,next);epochs.set(id,next)
+    }
+  }
+  const eligible=(map,id)=>(map.get(id)||0)===(epochs.get(id)||0);
+  for(const [state,map] of [[local,a],[remote,b]]){
+    for(const id of state.deletedWorkouts||[])if(eligible(map,id))removed.add(id)
+  }
+  const history=mergeVersions(remote.history.filter(w=>eligible(b,w.id)),local.history.filter(w=>eligible(a,w.id)),removed);
+  return{history:history.sort((x,y)=>y.start-x.start),deletedWorkouts:[...removed],workoutEpochs:[...epochs]}
+}
+const record=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+const safeId=x=>typeof x==='string'&&!!x&&!Object.prototype.hasOwnProperty.call(Object.prototype,x);
+function checkedBackup(d){
+  const item=x=>record(x)&&safeId(x.id);
+  const workout=x=>item(x)&&(x.parents===undefined||Array.isArray(x.parents)&&x.parents.every(safeId))&&
+    (x.revision===undefined||safeId(x.revision))&&Array.isArray(x.exercises)&&x.exercises.every(e=>record(e)&&safeId(e.exId)&&Array.isArray(e.sets)&&e.sets.every(record));
+  if(!record(d)||!Array.isArray(d.history)||!Array.isArray(d.routines)||
+    !d.history.every(w=>workout(w)&&Number.isFinite(w.start))||
+    !d.routines.every(workout)||new Set(d.routines.map(r=>r.id)).size!==d.routines.length||
+    (d.workoutEpochs!=null&&(!Array.isArray(d.workoutEpochs)||!d.workoutEpochs.every(p=>Array.isArray(p)&&p.length===2&&safeId(p[0])&&Number.isSafeInteger(p[1])&&p[1]>=0)))||new Set(d.history.map(w=>w.id)).size!==d.history.length||
+    ['custom','body','measures','friends'].some(k=>d[k]!=null&&(!Array.isArray(d[k])||!d[k].every(item)))||
+    (d.custom||[]).some(x=>typeof x.name!=='string')||
+    ['deletedWorkouts','fav','removedItems'].some(k=>d[k]!=null&&(!Array.isArray(d[k])||!d[k].every(safeId)))||
+    (d.badges!=null&&!Array.isArray(d.badges))||
+    (d.active!=null&&(!record(d.active)||!Array.isArray(d.active.exercises)||!d.active.exercises.every(e=>record(e)&&safeId(e.exId)&&Array.isArray(e.sets)&&e.sets.every(record))))||
+    ['settings','plan','goals','vids'].some(k=>d[k]!=null&&!record(d[k])))throw new Error('Sauvegarde incomplète ou illisible.');
+  return d
+}
+function unpack(txt){
+  const j=JSON.parse(txt);
+  if(j&&j.app&&j.app!=='carnet-fonte')throw new Error('Format inconnu.');
+  const d=checkedBackup(j?.data??j);delete d.restoreRequests;return d
+}
+function chunks(txt){
+  // Trois octets UTF-8 maximum par unité UTF-16. Ne jamais couper une paire.
+  const parts=[];
+  for(let i=0;i<txt.length;){
+    let end=Math.min(i+FB_CHUNK,txt.length);
+    if(end<txt.length&&/[\uD800-\uDBFF]/.test(txt[end-1]))end--;
+    parts.push(txt.slice(i,end));i=end
+  }
+  return parts
+}
+async function readSnapshot(tx,path,meta){
+  const {fs,D}=FB,{n,sessions}=meta;
+  if(!Number.isInteger(n)||n<1||n>499)throw new Error('Nombre de fragments invalide.');
+  const parts=await Promise.all(Array.from({length:n},async(_,i)=>{
+    const snap=await tx.get(fs.doc(D,...path,'chunks',String(i)));
+    if(!snap.exists()||typeof snap.data().d!=='string'||!snap.data().d)throw new Error('Fragment manquant.');
+    return snap.data().d
+  }));
+  const d=unpack(parts.join(''));
+  if(sessions!=null&&sessions!==d.history.length)throw new Error('Historique incomplet.');
+  return d
+}
+function combineData(local,remote){
+  const combined={...local,...mergeSessions(local,remote)};
+  const deleted=new Set([...(local.removedItems||[]),...(remote.removedItems||[])]);
+  const removedRoutines=new Set([...deleted].filter(k=>k.startsWith('routines/')).map(k=>k.slice(9)));
+  combined.routines=mergeVersions(remote.routines||[],local.routines||[],removedRoutines,true);
+  // Ne pas perdre les définitions ou relevés propres au second appareil.
+  for(const k of ['custom','body','measures']){
+    const ids=new Set((local[k]||[]).map(x=>x.id));
+    combined[k]=[...(local[k]||[]),...(remote[k]||[]).filter(x=>!ids.has(x.id)&&!(local.removedItems||[]).includes(k+'/'+x.id))]
+  }
+  combined.removedItems=[...deleted];
+  for(const k of ['custom','body','measures'])combined[k]=combined[k].filter(x=>!deleted.has(k+'/'+x.id));
+  combined.badges=[...new Set([...(local.badges||[]),...(remote.badges||[])])];
+  return combined
+}
+// L'authentification SDK ne vaut pas accord pour envoyer le carnet de ce téléphone.
+async function fbAfterLogin(u){
+  if(!u)return;
+  // Sur mobile, la réponse explicite peut précéder le rappel de l'observateur.
+  if(FB.A.currentUser?.uid===u.uid)fbSessionChanged(u);
+  if(fbUser?.uid!==u.uid)return;
+  if(fbOn())return fbConnect(u);
+  clearTimeout(fbTimer);clearTimeout(cloudTimer);fbTimer=cloudTimer=null;fbPending=false;
+  fbFlag(false);renderMain();
+  const target=u.uid,session=fbSession;
+  const valid=()=>fbSession===session&&fbUser?.uid===target&&(!('currentUser' in FB.A)||FB.A.currentUser?.uid===target);
+  openDlg({title:'Autoriser la synchronisation ?',html:'<p class="dtext">Compte Google choisi : <b>'+esc(u.email||target)+'</b>.</p>'+
+    '<p class="dtext">Ce téléphone contient '+S.history.length+' séance(s) et '+S.routines.length+' routine(s). En confirmant, tu autorises le transfert et la fusion de tout le carnet local avec ce compte, y compris les mesures, les données des anciens comptes et les sauvegardes automatiques futures. Le classement ne sera pas activé sur un nouveau compte.</p>',
+    buttons:[{label:'Annuler',kind:'soft',fn:()=>{if(valid())return fbSignOut()}},
+      {label:'Autoriser et synchroniser',kind:'danger',fn:async()=>{
+        if(!valid())return;
+        try{await fbConnect(u,true)}catch(e){if(valid())fbLoginErr(e)}
+      }}]})
+}
+async function fbConnect(u,approved=false){
+  if(fbUser?.uid!==u.uid||(!approved&&!fbOn()))return;
+  if(approved){if(S.settings.fbUid!==u.uid)S.settings.lbFb=false;S.settings.lastSync=0}
+  Object.assign(S.settings,{fbUid:u.uid,fbEmail:u.email||'',fbName:u.displayName||''});
+  if(S.settings.gistId)S.settings.gistPaused=true;
+  fbFlag(true);save(false);clearTimeout(fbTimer);clearTimeout(cloudTimer);fbTimer=cloudTimer=null;
+  const d=await fbRead();
+  if(!fbOn()||fbUser.uid!==u.uid)return;
+  if(!d){if(await fbPush(true)){renderMain();flash('Compte Google connecté')}return}
+  if(!S.history.length&&!S.deletedWorkouts?.length)return applyCloud(d,u.uid);
+  if(approved)return fbPush('merge');
+  fbConflict(d.history.length)
+}
+function fbConflict(n){
+  openDlg({title:'Sauvegarde Google trouvée',html:'<p class="dtext">Google contient '+n+' séance(s). Fusionner conserve les séances des deux appareils et respecte les suppressions confirmées.</p>',
+    buttons:[{label:'Fusionner',kind:'primary',fn:()=>fbPush('merge')},{label:'Plus tard',kind:'soft'}]})
+}
+async function fbRead(){
+  await fbLoad();if(!fbOn())throw new Error('Connexion requise');
+  const {fs,D}=FB,path=['users',fbUser.uid];
+  return fs.runTransaction(D,async tx=>{
+    const ref=await tx.get(fs.doc(D,...path));
+    return ref.exists()?readSnapshot(tx,path,ref.data()):null
+  })
+}
+async function fbPush(manual){
+  if(!fbOn())return false;
+  if(fbBusy){fbPending=true;return false}
+  fbBusy=true;clearTimeout(fbTimer);fbTimer=null;
+  const {fs,D}=FB,owner=fbUser.uid,path=['users',owner],ref=fs.doc(D,...path);
+  const session=fbSession,current=()=>fbOn()&&fbUser.uid===owner&&session===fbSession;
+  try{
+    trackEdits();
+    const before=JSON.stringify(S),local=checkedBackup(JSON.parse(before));
+    const result=await fs.runTransaction(D,async tx=>{
+      const snap=await tx.get(ref),meta=snap.exists()?snap.data():null;
+      const remote=meta?await readSnapshot(tx,path,meta):null;
+      if(!current())throw new Error('Compte modifié.');
+      const data=remote?combineData(local,remote):local;
+      if(remote&&!local.history.length&&data.history.length&&manual!=='merge')return{ask:data.history.length};
+      const parts=chunks(cloudPayload(data));
+      parts.forEach((d,i)=>tx.set(fs.doc(D,...path,'chunks',String(i)),{d}));
+      for(let i=parts.length;i<(meta?.n||0);i++)tx.delete(fs.doc(D,...path,'chunks',String(i)));
+      tx.set(ref,{schema:2,n:parts.length,saved:Date.now(),ver:APP_VERSION,sessions:data.history.length});
+      return{data}
+    });
+    if(!current())return false;
+    if(result.ask){fbConflict(result.ask);return false}
+    // Une saisie a pu intervenir pendant la transaction. Repartir du nouvel état.
+    if(before!==JSON.stringify(S)){fbPending=true;return false}
+    const changed=JSON.stringify(result.data)!==before;
+    if(changed){
+      const {history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures}=result.data;
+      Object.assign(S,{history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures});
+      rememberVersions()
+    }
+    delete S.restoreRequests;
+    Object.assign(S.settings,{lastSync:Date.now(),syncFail:0,syncErr:''});
+    save(false);
+    if(changed){rebuildIndex();if(!S.active)renderAll()}
+    if(manual===true&&ui.tab==='reglages')renderMain();
+    if(manual==='flash'||manual==='merge')flash('Synchronisation terminée');
+    return true
+  }catch(e){
+    if(current()){
+      S.settings.syncFail=Date.now();S.settings.syncErr=fbErr(e);save(false);
+      if(manual)openDlg({title:'Sauvegarde impossible',html:'<p class="dtext">'+esc(fbErr(e))+'</p>',buttons:[{label:'OK',kind:'primary'}]})
+    }
+    return false
+  }finally{fbBusy=false;if(fbPending){fbPending=false;fbTimer=setTimeout(()=>fbPush(),3000)}}
+}
+window.addEventListener('online',()=>{
+  if(fbOn()&&S.settings.syncFail&&!fbBusy)fbPush()
+});
 async function fbDeleteAccount(){if(!fbOn())return flash('Connecte-toi d\'abord avec Google');const{fs,D,au,A}=FB,uid=fbUser.uid;
-  try{const m=await fs.getDoc(fs.doc(D,'users',uid));const n=m.exists()?(m.data().n||0):0;const bt=fs.writeBatch(D);for(let i=0;i<Math.max(n,8);i++)bt.delete(fs.doc(D,'users',uid,'chunks',String(i)));
+  try{await lbLeave();const m=await fs.getDoc(fs.doc(D,'users',uid));const n=m.exists()?(m.data().n||0):0;const bt=fs.writeBatch(D);for(let i=0;i<Math.max(n,8);i++)bt.delete(fs.doc(D,'users',uid,'chunks',String(i)));
     try{const L=await fs.getDocs(fs.collection(D,'users',uid,'days'));for(const d of L.docs){const n2=d.data().n||0;for(let i=0;i<Math.max(n2,8);i++)bt.delete(fs.doc(D,'users',uid,'days',d.id,'chunks',String(i)));bt.delete(fs.doc(D,'users',uid,'days',d.id))}}catch(e){}
     bt.delete(fs.doc(D,'users',uid));bt.delete(fs.doc(D,'profiles',uid));await bt.commit();
     for(const f of S.friends||[])if(!isGist(f.id))try{await fs.deleteDoc(fs.doc(D,'invites',f.id,'from',uid))}catch(e){}
@@ -1520,10 +1786,11 @@ async function fbDeleteAccount(){if(!fbOn())return flash('Connecte-toi d\'abord 
       const c=NATIVE_G()?await fbNativeCred():null;if(c)await au.reauthenticateWithCredential(fbUser,c);else{const p=new au.GoogleAuthProvider();await au.reauthenticateWithPopup(fbUser,p)}await au.deleteUser(fbUser)}
     S.settings.lbFb=false;await fbSignOut();openDlg({title:'Compte supprimé',html:'<p class="dtext">Ton compte et toutes tes données en ligne (sauvegarde et profil du classement) ont été supprimés. Tes séances restent sur ce téléphone : utilise <b>Tout effacer</b> si tu veux aussi les retirer.</p>',buttons:[{label:'OK',kind:'primary'}]})}
   catch(e){openDlg({title:'Suppression impossible',html:`<p class="dtext">${esc(fbErr(e))}</p>`,buttons:[{label:'OK',kind:'primary'}]})}}
-async function fbSignOut(){try{await fbLoad();await FB.au.signOut(FB.A)}catch(e){}try{if(NATIVE_G())await CP.FirebaseAuthentication.signOut()}catch(e){}fbUser=null;S.settings.fbUid='';S.settings.fbEmail='';S.settings.fbName='';fbFlag(false);save();renderMain()}
+async function fbSignOut(){fbSession++;fbFlag(false);clearTimeout(fbTimer);fbTimer=null;fbPending=false;try{await fbLoad();await FB.au.signOut(FB.A)}catch(e){}try{if(NATIVE_G())await CP.FirebaseAuthentication.signOut()}catch(e){}fbUser=null;lbRequests=[];lbFriends={};S.settings.lbFb=false;S.settings.fbUid='';S.settings.fbEmail='';S.settings.fbName='';fbFlag(false);save();renderMain()}
 /* au démarrage : retrouver la session Google et finir une connexion par redirection */
-if((!NATIVE||NATIVE_G())&&fbWanted())setTimeout(()=>{fbLoad().then(async()=>{try{const r=await FB.au.getRedirectResult(FB.A);if(r&&r.user)await fbAfterLogin(r.user)}catch(e){}
-  if(fbUser&&!S.settings.fbUid){S.settings.fbUid=fbUser.uid;save()}if(fbOn()&&(!S.settings.lastSync||Date.now()-S.settings.lastSync>6*36e5))fbPush();if(fbOn())setTimeout(fbBackupDaily,5000)}).catch(()=>{})},1200);
+if((!NATIVE||NATIVE_G())&&fbWanted())setTimeout(()=>{fbLoad().then(async()=>{try{const r=await FB.au.getRedirectResult(FB.A);if(r&&r.user)return await fbAfterLogin(r.user)}catch(e){}
+  if(fbUser&&!fbOn())return fbAfterLogin(fbUser);
+  if(fbOn()&&(S.settings.syncFail||!S.settings.lastSync||Date.now()-S.settings.lastSync>6*36e5))fbPush();if(fbOn())setTimeout(fbBackupDaily,5000)}).catch(()=>{})},1200);
 
 
 /* ================= Accueil guidé : 4 questions → un programme ================= */
@@ -1585,22 +1852,37 @@ function bkOpen(){return new Promise((ok,ko)=>{try{const r=indexedDB.open(BK_DB,
     if(!db.objectStoreNames.contains('live'))db.createObjectStore('live')};r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)}catch(e){ko(e)}})}
 async function bkAll(){try{const db=await bkOpen();return await new Promise(ok=>{const out=[];const c=db.transaction('snap').objectStore('snap').openCursor();c.onsuccess=()=>{const r=c.result;if(r){out.push({k:r.key,...r.value,data:undefined});r.continue()}else ok(out.sort((a,b)=>b.t-a.t))};c.onerror=()=>ok([])})}catch(e){return[]}}
 async function bkGet(k){const db=await bkOpen();return new Promise((ok,ko)=>{const r=db.transaction('snap').objectStore('snap').get(k);r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)})}
-async function bkSave(tag){if(!S.history.length&&!S.routines.length)return;try{const db=await bkOpen();const k=tag?dayKey()+' '+tag:dayKey();
-    const c=JSON.parse(JSON.stringify(S));c.active=null;const v={t:Date.now(),n:S.history.length,r:S.routines.length,tag:tag||'',data:JSON.stringify(c)};
-    await new Promise((ok,ko)=>{const tx=db.transaction('snap','readwrite');tx.objectStore('snap').put(v,k);tx.oncomplete=ok;tx.onerror=()=>ko(tx.error)});
+async function bkSave(tag){if(!tag&&!S.history.length&&!S.routines.length&&!S.body.length&&!S.measures.length&&!S.custom.length)return false;try{const db=await bkOpen();const k=tag?dayKey()+' '+tag+' '+uid():dayKey();
+    const c=portable(S);const v={t:Date.now(),n:S.history.length,r:S.routines.length,tag:tag||'',data:JSON.stringify(c)};
+    await new Promise((ok,ko)=>{const tx=db.transaction('snap','readwrite');tx.objectStore('snap').put(v,k);tx.oncomplete=ok;tx.onabort=()=>ko(tx.error);tx.onerror=()=>ko(tx.error)});
     const all=await bkAll();const days=[...new Set(all.map(x=>x.k.slice(0,10)))].sort().reverse();const old=all.filter(x=>!days.slice(0,BK_KEEP).includes(x.k.slice(0,10)));
-    if(old.length)await new Promise(ok=>{const tx=db.transaction('snap','readwrite');old.forEach(x=>tx.objectStore('snap').delete(x.k));tx.oncomplete=ok;tx.onerror=ok})}catch(e){}}
-async function bkOfferEmpty(){if(S.history.length||MODAL)return;const L=(await bkAll()).filter(x=>x.n>0);if(!L.length||S.history.length||MODAL)return;const x=L.sort((a,b)=>b.n-a.n||b.t-a.t)[0];
+    if(old.length)await new Promise(ok=>{const tx=db.transaction('snap','readwrite');old.forEach(x=>tx.objectStore('snap').delete(x.k));tx.oncomplete=ok;tx.onerror=ok});return true}catch(e){return false}}
+async function bkOfferEmpty(){if(S.history.length||S.deletedWorkouts?.length||MODAL)return;const L=(await bkAll()).filter(x=>x.n>0);if(!L.length||S.history.length||MODAL)return;const x=L.sort((a,b)=>b.n-a.n||b.t-a.t)[0];
   openDlg({title:'Tes séances sont là',html:`<p class="dtext">Ce téléphone n'a plus de séances, mais une copie du <b>${esc(bkLabel(x))}</b> en contient <b>${x.n}</b>.</p>`,buttons:[{label:'Restaurer cette copie',kind:'primary',fn:()=>bkRestore('l',x.k)},{label:'Voir toutes les copies',kind:'soft',fn:()=>setTimeout(restoreDlg,50)},{label:'Non merci',kind:'soft'}]})}
 async function bkDaily(){const all=await bkAll();if(!all.some(x=>x.k===dayKey()))await bkSave();if(fbOn())fbBackupDaily()}
-async function fbBackupDaily(){if(!S.history.length)return;try{const{fs,D}=FB,uid=fbUser.uid,k=dayKey();const ref=fs.doc(D,'users',uid,'days',k);const ex=await fs.getDoc(ref);if(ex.exists())return;
-    const txt=cloudPayload(),parts=[];for(let i=0;i<txt.length;i+=FB_CHUNK)parts.push(txt.slice(i,i+FB_CHUNK));const bt=fs.writeBatch(D);
-    parts.forEach((p,i)=>bt.set(fs.doc(D,'users',uid,'days',k,'chunks',String(i)),{d:p}));bt.set(ref,{n:parts.length,t:Date.now(),sessions:S.history.length});await bt.commit();
+async function fbBackupDaily(){
+  if(!fbOn()||!S.history.length)return;
+  try{
+    const {fs,D}=FB,uid=fbUser.uid,k=dayKey(),ref=fs.doc(D,'users',uid,'days',k);
+    const parts=chunks(cloudPayload(checkedBackup(S))),sessions=S.history.length;
+    const created=await fs.runTransaction(D,async tx=>{
+      if((await tx.get(ref)).exists()||!fbOn()||fbUser?.uid!==uid)return false;
+      parts.forEach((d,i)=>tx.set(fs.doc(D,'users',uid,'days',k,'chunks',String(i)),{d}));
+      tx.set(ref,{n:parts.length,t:Date.now(),sessions});return true
+    });
+    if(!created)return;
     const L=await fs.getDocs(fs.collection(D,'users',uid,'days'));const keys=L.docs.map(d=>d.id).sort().reverse();
     for(const old of keys.slice(BK_KEEP)){const m=(L.docs.find(d=>d.id===old).data().n)||0;const b2=fs.writeBatch(D);for(let i=0;i<m;i++)b2.delete(fs.doc(D,'users',uid,'days',old,'chunks',String(i)));b2.delete(fs.doc(D,'users',uid,'days',old));await b2.commit()}}catch(e){}}
-async function fbBackups(){try{const{fs,D}=FB,uid=fbUser.uid;const L=await fs.getDocs(fs.collection(D,'users',uid,'days'));return L.docs.map(d=>({k:d.id,...d.data()})).sort((a,b)=>b.t-a.t)}catch(e){return[]}}
-async function fbBackupRead(k){const{fs,D}=FB,uid=fbUser.uid;const m=await fs.getDoc(fs.doc(D,'users',uid,'days',k));const n=m.data().n||0;
-  const P=await Promise.all(Array.from({length:n},(_,i)=>fs.getDoc(fs.doc(D,'users',uid,'days',k,'chunks',String(i)))));const j=JSON.parse(P.map(x=>x.data().d).join(''));return j.data||j}
+async function fbBackups(){if(!fbOn())return[];try{const{fs,D}=FB,uid=fbUser.uid;const L=await fs.getDocs(fs.collection(D,'users',uid,'days'));return L.docs.map(d=>({k:d.id,...d.data()})).sort((a,b)=>b.t-a.t)}catch(e){return[]}}
+async function fbBackupRead(k){
+  if(!fbOn())throw new Error('Connexion requise');
+  const {fs,D}=FB,path=['users',fbUser.uid,'days',k];
+  return fs.runTransaction(D,async tx=>{
+    const ref=await tx.get(fs.doc(D,...path));
+    if(!ref.exists())throw new Error('Copie introuvable.');
+    return readSnapshot(tx,path,ref.data())
+  })
+}
 function bkLabel(x){const d=new Date(x.t);return`${cap(d.toLocaleDateString(LOC,{weekday:'long',day:'numeric',month:'long'}))} · ${fmtHour(x.t)}`}
 async function restoreDlg(){openDlg({title:'Revenir en arrière',html:'<p class="dtext">Chargement des sauvegardes…</p>',buttons:[{label:'Fermer',kind:'soft'}]});
   const L=await bkAll(),C=fbOn()?await fbBackups():[];if(!MODAL||MODAL.title!=='Revenir en arrière')return;
@@ -1608,8 +1890,8 @@ async function restoreDlg(){openDlg({title:'Revenir en arrière',html:'<p class=
   MODAL.html=`<p class="dtext">Tes données sont copiées automatiquement chaque jour (7 derniers jours gardés), et juste avant un import ou un effacement.</p>
     ${L.length?`<p class="bk-h">Sur ce téléphone</p>${L.map(x=>row(x,'l')).join('')}`:'<p class="dtext">Pas encore de copie sur ce téléphone : la première sera faite aujourd\'hui.</p>'}
     ${C.length?`<p class="bk-h">Sur ton compte Google</p>${C.map(x=>row(x,'c')).join('')}`:''}`;renderDialog()}
-async function bkRestore(src,k){try{const d=src==='c'?await fbBackupRead(k):JSON.parse((await bkGet(k)).data);await bkSave('restauration');
-    S={...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{}),fbUid:S.settings.fbUid,fbEmail:S.settings.fbEmail,fbName:S.settings.fbName,gistId:S.settings.gistId,ghLogin:S.settings.ghLogin,lbGist:S.settings.lbGist,lbFb:S.settings.lbFb}};
+async function bkRestore(src,k){try{const owner=S.settings.fbUid;const d=src==='c'?await fbBackupRead(k):JSON.parse((await bkGet(k)).data);checkedBackup(d);if(!await checkpoint('restauration')||owner!==S.settings.fbUid||(src==='c'&&!fbOn()))return;
+    S={...defaultState(),...d,...restoredState(d),active:S.active||d.active||null,settings:localSettings(d)};
     rebuildIndex();save();ui.editorOpen=false;ui.picker=null;ui.detail=[];renderAll();flash('Données restaurées')}
   catch(e){openDlg({title:'Restauration impossible',html:`<p class="dtext">${esc(e&&e.message||'Copie illisible')}</p>`,buttons:[{label:'OK',kind:'primary'}]})}}
 
@@ -1630,7 +1912,7 @@ const lbMyId=()=>S.settings.lbFb?S.settings.fbUid:S.settings.lbGist;
 const lbOn=()=>!!(S.settings.lbFb||S.settings.lbGist);
 const isGist=id=>/^[a-f0-9]{32}$/i.test(id);
 async function lbPublish(){if(S.settings.lbFb){if(!fbOn())return;try{await FB.fs.setDoc(FB.fs.doc(FB.D,'profiles',fbUser.uid),lbProfile())}catch(e){}return}if(!ghToken()||!S.settings.lbGist)return;try{await gh('/gists/'+S.settings.lbGist,{method:'PATCH',body:JSON.stringify({files:{[LB_FILE]:{content:JSON.stringify(lbProfile())}}})})}catch(e){}}
-async function lbFetch(id){if(!isGist(id)){await fbLoad();if(!fbUser)throw new Error('connecte-toi avec Google');const d=await FB.fs.getDoc(FB.fs.doc(FB.D,'profiles',id));if(!d.exists())throw new Error('introuvable');const p=d.data();if(p.app!=='carnet-fonte-profil')throw new Error('pas un profil');return p}
+async function lbFetch(id){if(!isGist(id)){await fbLoad();if(!fbOn()||!S.settings.lbFb)throw new Error('connecte-toi avec Google');const d=await FB.fs.getDoc(FB.fs.doc(FB.D,'profiles',id));if(!d.exists())throw new Error('introuvable');const p=d.data();if(p.app!=='carnet-fonte-profil')throw new Error('pas un profil');return p}
   const r=await fetch(GH_API+'/gists/'+id,{headers:Object.assign({'Accept':'application/vnd.github+json'},ghToken()?{'Authorization':'Bearer '+ghToken()}:{})});
   if(r.status===404)throw new Error('introuvable');if(!r.ok)throw new Error('GitHub '+r.status);const g=await r.json();const f=g.files&&g.files[LB_FILE];if(!f)throw new Error('pas un profil');
   let txt=f.content;if(f.truncated)txt=await (await fetch(f.raw_url)).text();const p=JSON.parse(txt);if(p.app!=='carnet-fonte-profil')throw new Error('pas un profil');return p}
@@ -1647,22 +1929,65 @@ async function lbEnable(){const name=($('#lb-name')||{}).value;S.settings.lbName
   catch(e){if(S.settings.lbFb&&!S.settings.lbGist){S.settings.lbFb=false;save()}const er=$('#lb-err');if(er){er.textContent=fbErr(e);er.hidden=false}}}
 
 function lbSetupDlg(){if(!fbOn()&&!ghToken())return openDlg({title:'Classement entre potes',html:`<p class="dtext">Pour comparer vos stats, connecte-toi d'abord avec ton compte Google dans <b>Réglages → Synchro cloud</b>. Ça sauvegarde aussi tes séances.</p>`,buttons:[{label:'Aller aux réglages',kind:'primary',fn:()=>{ui.detail=[];renderDetail();ui.tab='reglages';renderMain()}},{label:'Annuler',kind:'soft'}]});
-  openDlg({title:'Rejoindre le classement',html:`<p class="dtext">Ton pseudo et ces stats seront visibles par les potes qui ont ton code : séances et volume de la semaine et du mois, semaines d'affilée, total de séances et 1RM estimés (couché, squat, soulevé de terre, militaire). <b>Rien d'autre</b> : ni tes séances détaillées, ni ton poids, ni ton e-mail.</p><label class="fld"><span>Pseudo</span><input id="lb-name" type="text" maxlength="24" value="${esc(S.settings.lbName||S.settings.fbName||S.settings.ghLogin||'')}" autofocus></label><p class="derr" id="lb-err" hidden></p>`,
+  openDlg({title:'Rejoindre le classement',html:`<p class="dtext">Ton pseudo et ces stats seront visibles ${fbOn()?'après accord mutuel entre potes':'sur un Gist public GitHub'} : séances et volume de la semaine et du mois, semaines d'affilée, total de séances et 1RM estimés (couché, squat, soulevé de terre, militaire). <b>Rien d'autre</b> : ni tes séances détaillées, ni ton poids, ni ton e-mail.</p><label class="fld"><span>Pseudo</span><input id="lb-name" type="text" maxlength="24" value="${esc(S.settings.lbName||S.settings.fbName||S.settings.ghLogin||'')}" autofocus></label><p class="derr" id="lb-err" hidden></p>`,
   buttons:[{label:'Activer',kind:'primary',fn:()=>{lbEnable();return false}},{label:'Annuler',kind:'soft'}]})}
 
 const IS_IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const IN_SAFARI=IS_IOS&&!NATIVE&&!((window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone);
-async function lbNotify(id){if(isGist(id)||!fbOn()||!lbOn())return;try{await FB.fs.setDoc(FB.fs.doc(FB.D,'invites',id,'from',fbUser.uid),{name:String(S.settings.lbName||S.settings.fbName||'Pote').slice(0,24),t:Date.now()})}catch(e){}}
-async function lbInbox(){if(!fbOn()||!lbOn())return;try{const L=await FB.fs.getDocs(FB.fs.collection(FB.D,'invites',fbUser.uid,'from'));let n=0;
-  for(const d of L.docs){const id=d.id,v=d.data()||{};S.friends=S.friends||[];if(/^[A-Za-z0-9]{20,40}$/.test(id)&&id!==fbUser.uid&&!S.friends.some(f=>f.id===id)){S.friends.push({id,name:String(v.name||'').slice(0,24)});n++}
-    try{await FB.fs.deleteDoc(FB.fs.doc(FB.D,'invites',fbUser.uid,'from',id))}catch(e){}}
-  if(n){save();flash(n>1?`${n} potes t'ont ajouté au classement`:`${(S.friends[S.friends.length-1].name)||'Un pote'} t'a ajouté au classement`)}}catch(e){}}
+function grantRef(owner,peer){return FB.fs.doc(FB.D,'grants',owner,'friends',peer)}
+function inviteRef(to,from){return FB.fs.doc(FB.D,'invites',to,'from',from)}
+async function lbNotify(id,accept=false){
+  if(isGist(id)||!fbOn()||!S.settings.lbFb)return false;
+  const me=fbUser.uid,b=FB.fs.writeBatch(FB.D);
+  b.set(grantRef(me,id),{accepted:true});
+  if(accept)b.delete(inviteRef(me,id));
+  else b.set(inviteRef(id,me),{name:String(S.settings.lbName||'Pote').slice(0,24),t:Date.now()});
+  await b.commit();return true
+}
+function revokePair(batch,me,id){
+  batch.delete(grantRef(me,id));batch.delete(grantRef(id,me));
+  batch.delete(inviteRef(me,id));batch.delete(inviteRef(id,me))
+}
+async function lbLeave(){
+  if(!fbOn())throw new Error('Connexion requise');
+  const me=fbUser.uid,{fs,D}=FB;
+  const grants=await fs.getDocs(fs.collection(D,'grants',me,'friends'));
+  const b=fs.writeBatch(D);
+  grants.docs.forEach(d=>revokePair(b,me,d.id));
+  b.delete(fs.doc(D,'profiles',me));await b.commit();
+  lbFriends={};lbRequests=[]
+}
+let lbRequests=[];
+async function lbInbox(){
+  if(!fbOn()||!S.settings.lbFb)return;
+  const me=fbUser.uid;
+  try{
+    const L=await FB.fs.getDocs(FB.fs.collection(FB.D,'invites',me,'from'));
+    if(!fbOn()||me!==fbUser.uid)return;
+    lbRequests=L.docs.filter(d=>/^[A-Za-z0-9]{20,40}$/.test(d.id)&&d.id!==me)
+      .map(d=>({id:d.id,name:String(d.data().name||'Pote').slice(0,24)}))
+  }catch(e){lbRequests=[]}
+}
+async function lbAnswer(id,accept){
+  const req=lbRequests.find(f=>f.id===id);
+  if(!req||!fbOn())return;
+  try{
+    if(accept){
+      if(!await lbNotify(id,true))return;
+      if(!S.friends.some(f=>f.id===id))S.friends.push(req);
+      save()
+    }else{
+      const b=FB.fs.writeBatch(FB.D);revokePair(b,fbUser.uid,id);await b.commit()
+    }
+    lbRequests=lbRequests.filter(f=>f.id!==id);renderDetail();lbRefresh(true)
+  }catch(e){flash('Réponse non enregistrée. Réessaie.')}
+}
 function lbAddFriend(id,name){id=String(id||'').trim().replace(/^.*#ami=/,'').split('.')[0].replace(/[^A-Za-z0-9]/g,'');if(!/^[A-Za-z0-9]{20,40}$/.test(id))return'Code invalide : colle le lien complet envoyé par ton pote.';
   if(id===lbMyId()||id===S.settings.lbGist||id===S.settings.fbUid)return'C\'est ton propre code.';S.friends=S.friends||[];if(S.friends.some(f=>f.id===id))return'Ce pote est déjà dans ta liste.';
-  S.friends.push({id,name:String(name||'').slice(0,24)});save();lbNotify(id);lbFetch(id).then(p=>{lbFriends[id]={p};const f=S.friends.find(f=>f.id===id);if(f&&p.name){f.name=p.name;save()}renderDetail()}).catch(e=>{lbFriends[id]={err:e.message};renderDetail()});return null}
+  S.friends.push({id,name:String(name||'').slice(0,24)});save();lbNotify(id).catch(()=>flash('Invitation non envoyée'));lbFetch(id).then(p=>{lbFriends[id]={p};const f=S.friends.find(f=>f.id===id);if(f&&p.name){f.name=p.name;save()}renderDetail()}).catch(e=>{lbFriends[id]={err:e.message};renderDetail()});return null}
 function lbAddDlg(){const err=t=>{const e=$('#lba-err');e.textContent=t;e.hidden=false;return false};openDlg({title:'Ajouter un pote',html:`<p class="dtext">Colle le lien ou le code que ton pote t'a envoyé (Classement → Inviter).</p><input id="lba" class="ta" style="height:48px" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus><p class="derr" id="lba-err" hidden></p>`,
   buttons:[...(navigator.clipboard&&navigator.clipboard.readText?[{label:'Coller le lien',kind:'soft',fn:()=>{navigator.clipboard.readText().then(t=>{const i=$('#lba');if(i){i.value=(t||'').trim();const e=lbAddFriend(i.value);if(e)err(e);else{closeDlg();flash('Pote ajouté');renderDetail()}}}).catch(()=>err('Colle le lien dans la case (appui long → Coller).'));return false}}]:[]),{label:'Ajouter',kind:'primary',fn:()=>{const e=lbAddFriend($('#lba').value);if(e)return err(e);flash('Pote ajouté')}},{label:'Annuler',kind:'soft'}]})}
-function lbInviteDlg(){const link=lbLink();openDlg({title:'Inviter un pote',html:`<p class="dtext">Envoie ce lien à ton pote. Dans son appli : <b>Classement → Ajouter un pote → Coller le lien</b>. Vous apparaîtrez automatiquement l'un chez l'autre.</p><div class="qrbox" id="qrbox"><span class="muted">QR code…</span></div><textarea class="ta" rows="3" readonly id="lbl">${esc(link)}</textarea>`,
+function lbInviteDlg(){const link=lbLink();openDlg({title:'Inviter un pote',html:`<p class="dtext">Envoie ce lien à ton pote. Dans son appli : <b>Classement → Ajouter un pote → Coller le lien</b>. Avec Google, accepte ensuite sa demande pour partager vos stats.</p><div class="qrbox" id="qrbox"><span class="muted">QR code…</span></div><textarea class="ta" rows="3" readonly id="lbl">${esc(link)}</textarea>`,
   buttons:[...(navigator.share?[{label:'Envoyer…',kind:'primary',fn:()=>{navigator.share({text:'Ajoute-moi dans Carnet de fonte 💪 Copie ce lien, puis dans l\'appli : Classement → Ajouter un pote → Coller le lien.\n'+link}).catch(()=>{});return false}}]:[]),{label:'Copier',kind:navigator.share?'soft':'primary',fn:()=>{try{navigator.clipboard.writeText(link).then(()=>flash('Lien copié'))}catch(e){}return false}},{label:'Fermer',kind:'soft'}]});
   loadQR().then(()=>{const b=$('#qrbox');if(b)b.innerHTML=qrSVG(link)}).catch(()=>{const b=$('#qrbox');if(b)b.remove()})}
 function lbCrit(tab){const f=k=>(p,c)=>c&&c[k]!=null?c[k]:(c?0:0),pl=(n,w)=>n+' '+w+(n>1?'s':'');
@@ -1688,7 +2013,8 @@ function lbHTML(){const on=lbOn(),me=lbProfile(),wk=monday(Date.now());const tab
   <div class="sheet-body"><div class="wrapx dwrap">
   ${on?`<div class="chips">${T.map(([k,l])=>`<button class="chip ${tab===k?'on':''}" data-act="lb-tab:${k}">${l}</button>`).join('')}</div>
     <div class="chips lb-crit">${crit.map(c=>`<button class="chip sm ${c===C?'on':''}" data-act="lb-sort:${tab}:${c[0]}">${c[1]}</button>`).join('')}</div>
-    <ol class="lb">${rows.map((r,i)=>`<li class="${r.me?'me':''}"><span class="rk">${r.p&&val(r)>0&&i<3?['🥇','🥈','🥉'][i]:i+1}</span><span class="nm">${esc(r.me?(me.name+' (toi)'):(r.p&&r.p.name)||r.name||'Pote')}</span><span class="vl">${show(r)}</span>${r.me?'':`<button class="icon-btn" data-act="lb-del:${r.id}" aria-label="Retirer ce pote">${icon('x')}</button>`}</li>`).join('')}</ol>
+    ${lbRequests.map(f=>`<p class="dtext">${esc(f.name)} souhaite comparer vos stats.</p><div class="btnrow"><button class="btn btn-primary" data-act="lb-accept:${f.id}">Accepter</button><button class="btn btn-soft" data-act="lb-decline:${f.id}">Refuser</button></div>`).join('')}
+    <ol class="lb">${rows.map((r,i)=>`<li class="${r.me?'me':''}"><span class="rk">${r.p&&val(r)>0&&i<3?['🥇','🥈','🥉'][i]:i+1}</span><span class="nm">${esc(r.me?(me.name+' (toi)'):(r.p&&r.p.name)||r.name||'Pote')}</span><span class="vl">${show(r)}</span>${r.me?'':`${!r.p&&!isGist(r.id)?`<button class="btn-ghost" data-act="lb-request:${esc(r.id)}">Inviter</button>`:""}<button class="icon-btn" data-act="lb-del:${esc(r.id)}" aria-label="Retirer ce pote">${icon('x')}</button>`}</li>`).join('')}</ol>
     ${(S.friends||[]).length?'':`<p class="dtext">Ajoute tes potes pour vous comparer. Chacun doit avoir l'appli et activer le classement.</p>`}
     <p class="dtext" style="font-size:13px">${tab==='b'?(C[0]==='t'?'Somme des 1RM estimés (formule d\'Epley) sur les 4 grands mouvements.':'1RM estimé (formule d\'Epley) sur ce mouvement.'):tab==='s'?'Semaines d\'affilée avec au moins une séance.':'Remis à zéro chaque '+(tab==='w'?'lundi':'1er du mois')+'.'} Mis à jour quand chacun ouvre son appli.</p>
     <div class="btnrow"><button class="btn btn-primary" data-act="lb-invite">${icon('share')}Inviter</button><button class="btn btn-soft" data-act="lb-add">${icon('plus')}Ajouter un pote</button><button class="btn btn-soft" data-act="lb-refresh">Actualiser</button></div>
@@ -2128,19 +2454,36 @@ function shareRoutine(r){const link=routineLink(r);const txt=`Routine « ${r.nam
   openDlg({title:'Partager la routine',html:`<p class="dtext">Ton pote scanne le QR code avec l'appareil photo, ou ouvre le lien que tu lui envoies. Seuls les exercices, les séries et les reps visées sont partagés, pas tes charges.</p><div class="qrbox" id="qrbox"><span class="muted">QR code…</span></div><textarea id="shr" class="ta" rows="4" readonly>${esc(txt)}</textarea>`,
   buttons:[...(navigator.share?[{label:'Envoyer…',kind:'primary',fn:()=>{navigator.share({text:txt}).catch(()=>{});return false}}]:[]),{label:'Copier',kind:navigator.share?'soft':'primary',fn:copy},{label:'Fermer',kind:'soft'}]});
   loadQR().then(()=>{const b=$('#qrbox');if(b)b.innerHTML=qrSVG(link)}).catch(()=>{const b=$('#qrbox');if(b)b.remove()})}
-function parseRoutineCode(txt){const m=String(txt).match(/FONTE1:([A-Za-z0-9_-]+)/);if(!m)return null;try{const d=JSON.parse(b64d(m[1]));return d&&Array.isArray(d.e)?d:null}catch(e){return null}}
-function importRoutineData(d){const map={};for(const id in (d.c||{})){if(EXI[id]&&!EXI[id].custom)continue;const c=d.c[id]||{};const same=allEx().find(x=>norm(x.name)===norm(c.n||''));if(same){map[id]=same.id;continue}
-      if(!c.n||!MUSCLES.includes(c.m)||!TYPES[c.t])continue;const nid='c-'+uid();S.custom.push({id:nid,name:String(c.n).slice(0,80),muscle:c.m,equip:EQUIP.includes(c.q)?c.q:'Autre',type:c.t});map[id]=nid;rebuildIndex()}
-    let skip=0;const exs=d.e.map(([id,sets,rest,ss])=>{id=map[id]||EDB_REDIR[id]||id;if(!EXI[id]){skip++;return null}
+function validRoutine(d){
+  const number=x=>(typeof x==='number'||typeof x==='string')&&Number.isFinite(+x)&&+x>=0;
+  if(!record(d)||(d.v!=null&&d.v!==1)||(d.n!=null&&typeof d.n!=='string')||!Array.isArray(d.e)||!d.e.length||d.e.length>500)return false;
+  if(d.c!==undefined&&(!record(d.c)||!Object.entries(d.c).every(([id,c])=>
+    safeId(id)&&record(c)&&typeof c.n==='string'&&c.n.trim()&&MUSCLES.includes(c.m)&&
+    safeId(c.t)&&Object.prototype.hasOwnProperty.call(TYPES,c.t)&&d.e.some(e=>Array.isArray(e)&&e[0]===id))))return false;
+  return d.e.every(e=>Array.isArray(e)&&e.length<=4&&safeId(e[0])&&Array.isArray(e[1])&&e[1].length>0&&
+    e[1].every(z=>Array.isArray(z)&&z.length===2&&['n','w','d','f'].includes(z[0])&&(z[1]==null||number(z[1])))&&
+    (e[2]==null||number(e[2]))&&(!e[3]||safeId(e[3])||typeof e[3]==='number'))
+}
+function parseRoutineCode(txt){
+  const m=String(txt).match(/FONTE1:([A-Za-z0-9_-]+)/);
+  if(!m||m[1].length>1000000)return null;
+  try{const d=JSON.parse(b64d(m[1]));return validRoutine(d)?d:null}catch(e){return null}
+}
+function importRoutineData(d){
+  if(!validRoutine(d))return 'Routine invalide.';
+  const map=Object.create(null),pending=[];
+  for(const id of Object.keys(d.c||{})){if(EXI[id]&&!EXI[id].custom)continue;const c=d.c[id]||{};const same=allEx().concat(pending).find(x=>norm(x.name)===norm(c.n||''));if(same){map[id]=same.id;continue}
+      if(!c.n||!MUSCLES.includes(c.m)||!TYPES[c.t])continue;const nid='c-'+uid();pending.push({id:nid,name:String(c.n).slice(0,80),muscle:c.m,equip:EQUIP.includes(c.q)?c.q:'Autre',type:c.t});map[id]=nid;}
+    let skip=0;const exs=d.e.map(([id,sets,rest,ss])=>{id=map[id]||EDB_REDIR[id]||id;if(!EXI[id]&&!pending.some(x=>x.id===id)){skip++;return null}
       return{exId:id,ss:ss?String(ss):null,rest:Number.isFinite(+rest)?+rest:S.settings.rest,sets:(Array.isArray(sets)&&sets.length?sets:[['n','']]).slice(0,20).map(([t,b])=>({t:['n','w','d','f'].includes(t)?t:'n',a:'',b:b===''||b==null||!Number.isFinite(+b)?'':+b}))}}).filter(Boolean);
     if(!exs.length)return'Aucun exercice de cette routine n\'a été reconnu.';
     const base=String(d.n||'Routine partagée').slice(0,60);let name=base,k=2;while(S.routines.some(r=>r.name===name))name=`${base} (${k++})`;
-    const R={id:uid(),name,exercises:exs};ssClean(R);S.routines.push(R);save();ui.tab='seance';renderAll();flash(skip?`Routine importée (${skip} exercice${skip>1?'s':''} ignoré${skip>1?'s':''})`:'Routine importée');return null}
+    const R={id:uid(),name,exercises:exs};ssClean(R);S.custom.push(...pending);rebuildIndex();S.routines.push(R);save();ui.tab='seance';renderAll();flash(skip?`Routine importée (${skip} exercice${skip>1?'s':''} ignoré${skip>1?'s':''})`:'Routine importée');return null}
 function importRoutineDlg(prefill){const err=t=>{const e=$('#rimp-err');e.textContent=t;e.hidden=false;return false};
   openDlg({title:'Importer une routine',html:`<p class="dtext">Colle le message ou le lien reçu d'un pote : il contient un code qui commence par FONTE1.</p><textarea id="rimp" class="ta" rows="5" autofocus>${esc(prefill||'')}</textarea><p class="derr" id="rimp-err" hidden></p>`,
   buttons:[{label:'Importer',kind:'primary',fn:()=>{const d=parseRoutineCode($('#rimp').value);if(!d)return err('Code introuvable ou abîmé : vérifie que tout le message a été collé.');const e=importRoutineData(d);if(e)return err(e)}},{label:'Annuler',kind:'soft'}]})}
 /* ouverture d'un lien de partage (#r=FONTE1…) */
-function checkShareLink(){const h=location.hash;if(!/^#r=FONTE1:/.test(h))return;const code=decodeURIComponent(h.slice(3));try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+function checkShareLink(){const h=location.hash;if(!/^#r=FONTE1:/.test(h))return;let code;try{code=decodeURIComponent(h.slice(3))}catch(e){return flash('Lien de routine abîmé')}try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
   const d=parseRoutineCode(code);if(!d){flash('Lien de routine abîmé');return}
   const installed=NATIVE||navigator.standalone||matchMedia('(display-mode: standalone)').matches;
   const n=d.e.length,html=`<p class="dtext"><b>${esc(d.n||'Routine partagée')}</b> · ${n} exercice${n>1?'s':''}</p>`+(installed?'':`<p class="dtext" style="font-size:13px">Si Carnet de fonte est sur ton écran d'accueil, ouvre-le plutôt et colle le code dans <b>Séance → Importer</b> : Safari et l'appli installée ne partagent pas leurs données.</p>`);
@@ -2225,7 +2568,66 @@ function ghToken(){try{return localStorage.getItem('fonte-gh-token')||''}catch(e
 function setGhToken(t){try{t?localStorage.setItem('fonte-gh-token',t):localStorage.removeItem('fonte-gh-token')}catch(e){}}
 async function gh(path,opt={}){const r=await fetch(GH_API+path,{...opt,headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+ghToken(),...(opt.body?{'Content-Type':'application/json'}:{})}});
   if(r.status===401)throw new Error('Jeton refusé par GitHub : vérifie-le ou crée-en un nouveau.');if(r.status===403||r.status===404)throw new Error('Ce jeton n\'a pas le droit « gist ». Recrée-le en cochant « gist ».');if(!r.ok)throw new Error('GitHub a répondu une erreur ('+r.status+'). Réessaie plus tard.');return r.status===204?null:r.json()}
-function cloudPayload(){const c=JSON.parse(JSON.stringify(S));c.active=null;return JSON.stringify({app:'carnet-fonte',saved:Date.now(),data:c})}
+function portable(data){
+  const copy=JSON.parse(JSON.stringify(data));
+  delete copy.restoreRequests;
+  for(const key of ['fbUid','fbName','fbEmail','ghLogin','gistId','lbGist','lbFb','syncErr','lastSync','gistPaused'])delete copy.settings[key];
+  return copy
+}
+function cloudPayload(data=S){
+  const copy=portable(data);copy.active=null;
+  return JSON.stringify({app:'carnet-fonte',saved:Date.now(),data:copy})
+}
+function localSettings(d){
+  const settings={...defaultSettings(),...d.settings};
+  for(const k of ['fbUid','fbName','fbEmail','ghLogin','gistId','lbGist','lbFb','gistPaused','lastSync'])settings[k]=S.settings[k];
+  return settings
+}
+async function checkpoint(tag){
+  if(await bkSave(tag))return true;
+  flash('Copie de sécurité impossible. Opération annulée.');
+  return false
+}
+async function applyCloud(d,googleOwner=null){
+  checkedBackup(d);
+  const owner=S.settings.fbUid;
+  if(!await checkpoint('synchro')||owner!==S.settings.fbUid)return false;
+  if(googleOwner&&(!fbOn()||fbUser.uid!==googleOwner))return false;
+  const fresh=!S.history.length&&!S.active&&!S.custom.length&&!S.body.length&&!S.measures.length;
+  const merged=combineData(S,d);
+  if(fresh){
+    for(const k of ['plan','goals','vids'])merged[k]={...d[k],...S[k]};
+    merged.fav=[...new Set([...S.fav,...(d.fav||[])])];
+    if(S.routines.every(r=>/· exemple$/.test(r.name))&&d.routines.length)merged.routines=merged.routines.filter(r=>!S.routines.includes(r));
+    if(!S.friends.length)merged.friends=d.friends||[]
+  }
+  S={...defaultState(),...d,...merged,settings:fresh?localSettings(d):S.settings,active:S.active};
+  rememberVersions();rebuildIndex();save();applyTheme();renderAll();flash('Données récupérées');
+  return true
+}
+// Lecture seule : même après un échec, aucune écriture automatique sur le Gist source.
+async function migrateGist(){
+  if(!fbOn()||!ghToken()||!S.settings.gistId||cloudBusy)return flash('Vérifie les deux connexions et réessaie.');
+  const id=S.settings.gistId,owner=fbUser.uid;
+  S.settings.gistPaused=true;clearTimeout(cloudTimer);save(false);renderMain();
+  try{
+    const source=await cloudRead(id);
+    const same=()=>fbOn()&&fbUser.uid===owner&&S.settings.gistId===id;
+    if(!same())return;
+    confirmDlg('Importer depuis GitHub ?',source.history.length+' séance(s) dans le Gist. Les éléments manquants seront ajoutés sans remplacer tes données. La synchro GitHub restera suspendue.','Importer',async()=>{
+      if(!same()||!await checkpoint('migration')||!same())return;
+      // Un ancien export ne peut ni effacer ni rétablir les séances du compte.
+      const ids=new Set(S.history.map(w=>w.id));
+      const routines=new Set(S.routines.map(r=>r.id));
+      S=combineData(S,{...source,history:source.history.filter(w=>!ids.has(w.id)),routines:source.routines.filter(r=>!routines.has(r.id)),deletedWorkouts:[],workoutEpochs:[],removedItems:[]});
+      S.fav=[...new Set([...S.fav,...(source.fav||[])])];
+      for(const key of ['plan','goals','vids'])S[key]={...source[key],...S[key]};
+      rebuildIndex();save(false);renderAll();
+      if(await fbPush('merge'))flash('Import synchronisé. Gist conservé.');
+      else flash('Import local conservé. Vérifie la synchronisation Google.')
+    })
+  }catch(e){flash('Import annulé : '+e.message)}
+}
 let cloudTimer=null,cloudBusy=false,cloudPending=false;
 /* Après une séance, on ne compte pas sur la temporisation de 15 s : si l'appli est
    fermée avant, la séance ne part jamais. On envoie tout de suite. */
@@ -2238,37 +2640,43 @@ const SYNC_RETARD=3*864e5;
    expirée est précisément une des raisons pour lesquelles plus rien ne part. */
 function syncLate(){if(!S.settings.fbUid)return 0;const st=S.settings;if(!st.lastSync)return 0;if(st.syncNag&&Date.now()<st.syncNag)return 0;
   const d=Date.now()-st.lastSync;return d>SYNC_RETARD?Math.floor(d/864e5):0}
-function cloudDirty(){if(fbOn()){clearTimeout(fbTimer);fbTimer=setTimeout(()=>fbPush(),15000)}if(!ghToken()||!S.settings.gistId)return;clearTimeout(cloudTimer);cloudTimer=setTimeout(()=>cloudPush(),15000)}
-async function cloudPush(manual){if(!ghToken()||!S.settings.gistId)return;if(cloudBusy){cloudPending=true;return}cloudBusy=true;clearTimeout(cloudTimer);
-  try{await gh('/gists/'+S.settings.gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:cloudPayload()}}})});S.settings.lastSync=Date.now();S.settings.lastExport=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(manual)flash('Sauvegardé dans le cloud');if(ui.tab==='reglages')renderMain()}
+function cloudDirty(){if(fbOn()){clearTimeout(fbTimer);fbTimer=setTimeout(()=>fbPush(),15000)}if(S.settings.gistPaused||S.settings.fbUid||!ghToken()||!S.settings.gistId)return;clearTimeout(cloudTimer);cloudTimer=setTimeout(()=>cloudPush(),15000)}
+async function cloudPush(manual){if(S.settings.gistPaused||S.settings.fbUid){if(manual)flash('GitHub en lecture seule');return}if(!ghToken()||!S.settings.gistId)return;if(cloudBusy){cloudPending=true;return}cloudBusy=true;clearTimeout(cloudTimer);
+  try{
+    const id=S.settings.gistId,remote=await cloudRead(id);
+    if(S.settings.gistPaused||S.settings.fbUid||S.settings.gistId!==id)return;
+    const merged=combineData(checkedBackup(S),remote),ids=new Set(S.history.map(x=>x.id));
+    if(merged.history.some(w=>!ids.has(w.id)))throw new Error('Récupère les séances GitHub avant de synchroniser.');
+    await gh('/gists/'+id,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:cloudPayload(merged)}}})});S.settings.lastSync=Date.now();S.settings.lastExport=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(manual)flash('Sauvegardé dans le cloud');if(ui.tab==='reglages')renderMain()}
   catch(e){if(manual)openDlg({title:'Synchro impossible',html:`<p class="dtext">${esc(e.message||'Pas de connexion.')}</p>`,buttons:[{label:'OK',kind:'primary'}]})}
   finally{cloudBusy=false;if(cloudPending){cloudPending=false;cloudTimer=setTimeout(()=>cloudPush(),3000)}}}
-async function cloudRead(id){const g=await gh('/gists/'+id);const f=g.files&&g.files[GIST_FILE];if(!f)throw new Error('Fichier de sauvegarde introuvable.');let txt=f.content;if(f.truncated){const r=await fetch(f.raw_url);txt=await r.text()}const j=JSON.parse(txt);return j.data||j}
-function applyCloud(d){bkSave('synchro');const keep={gistId:S.settings.gistId,ghLogin:S.settings.ghLogin,lbGist:S.settings.lbGist,lbName:S.settings.lbName,lbFb:S.settings.lbFb,fbUid:S.settings.fbUid,fbEmail:S.settings.fbEmail,fbName:S.settings.fbName};S={...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{}),...keep,lastSync:Date.now()}};rebuildIndex();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}applyTheme();ui.editorOpen=false;ui.picker=null;ui.detail=[];renderAll()}
+async function cloudRead(id){const g=await gh('/gists/'+id);const f=g.files&&g.files[GIST_FILE];if(!f)throw new Error('Fichier de sauvegarde introuvable.');let txt=f.content;if(f.truncated){if(new URL(f.raw_url).origin!=='https://gist.githubusercontent.com')throw new Error('Adresse inattendue.');const r=await fetch(f.raw_url);if(!r.ok)throw new Error('Lecture impossible.');txt=await r.text()}return unpack(txt)}
 async function cloudConnect(tok){setGhToken(tok.trim());
   try{const me=await gh('/user');S.settings.ghLogin=me.login;let gist=null;let page=1;
     while(!gist&&page<=5){const L=await gh('/gists?per_page=100&page='+page);gist=L.find(g=>g.files&&g.files[GIST_FILE]&&g.description===GIST_DESC);if(L.length<100)break;page++}
+    if(S.settings.fbUid&&!fbOn())throw new Error('Connexion Google requise.');
+    if(!gist&&S.settings.fbUid)throw new Error('Aucun ancien Gist trouvé.');
     if(!gist){const g=await gh('/gists',{method:'POST',body:JSON.stringify({description:GIST_DESC,public:false,files:{[GIST_FILE]:{content:cloudPayload()}}})});S.settings.gistId=g.id;S.settings.lastSync=Date.now();S.settings.lastExport=Date.now();save();renderMain();closeDlg();
-      return openDlg({title:'Synchro activée',html:`<p class="dtext">Connecté en tant que <b>@${esc(me.login)}</b>. Tes données sont sauvegardées dans un fichier privé de ton GitHub, puis à chaque modification.</p>`,buttons:[{label:'Super',kind:'primary'}]})}
-    S.settings.gistId=gist.id;save();const d=await cloudRead(gist.id);const n=(d.history||[]).length;
-    if(!S.history.length){applyCloud(d);return flash(`${n} séances restaurées depuis le cloud`)}
+      return openDlg({title:'Synchro activée',html:`<p class="dtext">Connecté en tant que <b>@${esc(me.login)}</b>. Tes données sont sauvegardées dans un Gist secret, accessible à toute personne qui possède son lien, sur GitHub, puis à chaque modification.</p>`,buttons:[{label:'Super',kind:'primary'}]})}
+    S.settings.gistId=gist.id;S.settings.gistPaused=true;save(false);if(fbOn()){closeDlg();renderMain();return migrateGist()}const d=await cloudRead(gist.id);const n=(d.history||[]).length;
+    if(!S.history.length){if(await applyCloud(d)){S.settings.gistPaused=false;save()}return}
     openDlg({title:'Sauvegarde trouvée',html:`<p class="dtext">Ton GitHub contient déjà une sauvegarde : <b>${n} séance${n>1?'s':''}</b>. Ce téléphone en a <b>${S.history.length}</b>.</p>`,
-      buttons:[{label:'Récupérer la sauvegarde du cloud',kind:'primary',fn:()=>{applyCloud(d);flash('Données récupérées')}},{label:'Garder ce téléphone et écraser le cloud',kind:'soft',fn:()=>{cloudPush(true)}},{label:'Annuler',kind:'soft',fn:()=>{S.settings.gistId='';setGhToken('');save();renderMain()}}]})}
+      buttons:[{label:'Récupérer la sauvegarde du cloud',kind:'primary',fn:async()=>{if(await applyCloud(d)){S.settings.gistPaused=false;save()}}},{label:'Fusionner puis synchroniser',kind:'soft',fn:async()=>{if(await applyCloud(d)){S.settings.gistPaused=false;cloudPush(true)}}},{label:'Annuler',kind:'soft',fn:()=>{S.settings.gistId='';setGhToken('');save();renderMain()}}]})}
   catch(e){setGhToken('');S.settings.gistId='';S.settings.ghLogin='';save();openDlg({title:'Connexion impossible',html:`<p class="dtext">${esc(e.message||'Vérifie ta connexion internet.')}</p>`,buttons:[{label:'OK',kind:'primary'}]})}}
-function cloudDlg(){openDlg({title:'Connecter GitHub',html:`<ol class="steps"><li>Ouvre <a href="https://github.com/settings/tokens/new?scopes=gist&description=Carnet%20de%20fonte" target="_blank" rel="noopener">github.com/settings/tokens/new</a> (connecté à ton compte).</li><li>Dans « Expiration », choisis <b>No expiration</b>. Vérifie que <b>gist</b> est coché.</li><li>Touche <b>Generate token</b>, copie le code qui commence par <b>ghp_</b> et colle-le ici.</li></ol>
+function cloudDlg(){openDlg({title:'Connecter GitHub',html:`<ol class="steps"><li>Ouvre <a href="https://github.com/settings/tokens/new?scopes=gist&description=Carnet%20de%20fonte" target="_blank" rel="noopener">github.com/settings/tokens/new</a> (connecté à ton compte).</li><li>Choisis une expiration courte pour la migration. Vérifie que <b>gist</b> est coché.</li><li>Touche <b>Generate token</b>, copie le code qui commence par <b>ghp_</b> et colle-le ici.</li></ol>
   <label class="fld"><span>Jeton GitHub</span><input id="gh-tok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ghp_…"></label><p class="dtext" style="font-size:13px">Le jeton reste sur ce téléphone. Il ne sert qu'à lire et écrire ta sauvegarde, et n'est jamais inclus dans tes exports.</p><p class="derr" id="gh-err" hidden></p>`,
   buttons:[{label:'Connecter',kind:'primary',fn:()=>{const v=$('#gh-tok').value.trim();if(v.length<20){const e=$('#gh-err');e.textContent='Colle le jeton complet.';e.hidden=false;return false}const b=document.querySelector('#dlg .btn-primary');if(b){b.textContent='Connexion…';b.disabled=true}cloudConnect(v);return false}},{label:'Annuler',kind:'soft'}]})}
 function cloudCardHTML(){const gOn=ghToken()&&S.settings.gistId;const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'à l\'instant':m<60?`il y a ${m} min`:m<1440?`il y a ${Math.round(m/60)} h`:`il y a ${Math.round(m/1440)} j`};
   const last=`Dernière sauvegarde : ${S.settings.lastSync?ago(S.settings.lastSync):'jamais'}.`;
-  const gBlock=gOn?`<p class="okline">${icon('cloud')}GitHub : @${esc(S.settings.ghLogin||'GitHub')}</p><div class="btnrow"><button class="btn btn-soft sm" data-act="cloud-push">Synchroniser GitHub</button><button class="btn btn-soft sm" data-act="cloud-pull">Récupérer depuis GitHub</button></div><button class="btn-ghost danger" data-act="cloud-off" style="align-self:flex-start">Déconnecter GitHub</button>`
-    :`<button class="btn-ghost" data-act="cloud-connect" style="align-self:flex-start">${icon('cloud')}Utiliser GitHub à la place</button>`;
+  const gBlock=gOn?`<p class="okline">${icon('cloud')}GitHub : @${esc(S.settings.ghLogin||'GitHub')}</p><div class="btnrow">${S.settings.fbUid?'<button class="btn btn-soft sm" data-act="gist-migrate">Importer vers Google</button>':'<button class="btn btn-soft sm" data-act="cloud-push">Synchroniser GitHub</button>'}<button class="btn btn-soft sm" data-act="cloud-pull">Récupérer depuis GitHub</button></div><button class="btn-ghost danger" data-act="cloud-off" style="align-self:flex-start">Déconnecter GitHub</button>`
+    :`<button class="btn-ghost" data-act="cloud-connect" style="align-self:flex-start">${icon('cloud')}${fbOn()?'Importer un ancien Gist':'Utiliser GitHub à la place'}</button>`;
   if(NATIVE&&!NATIVE_G())return`<section class="card setc"><h3>Synchro cloud</h3><p class="dtext">La connexion Google arrive bientôt dans l'appli Android. En attendant, tu peux sauvegarder avec GitHub.</p>${gBlock.replace('Utiliser GitHub à la place','Connecter GitHub')}</section>`;
-  const fbW=fbWanted()&&S.settings.fbUid;
+  const fbW=fbWanted()&&S.settings.fbUid&&(!fbUser||fbOn());
   const gg=`<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="stroke:none"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.4 14a6 6 0 0 1 0-3.9V7.5H3.1a10 10 0 0 0 0 9z"/><path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.8 1.5l2.8-2.8A10 10 0 0 0 3.1 7.5L6.4 10C7.2 7.8 9.4 6 12 6z"/></svg>`;
   return`<section class="card setc"><h3>Synchro cloud</h3>${fbW?`<p class="okline">${gg}${esc(S.settings.fbEmail||'Compte Google')}${fbUser?'':' <span class="muted">(connexion…)</span>'}</p><p class="dtext">Sauvegarde automatique après chaque modification. ${last}</p>
     <div class="btnrow"><button class="btn btn-primary" data-act="fb-push">Sauvegarder maintenant</button><button class="btn btn-soft" data-act="fb-pull">Récupérer la sauvegarde</button></div><div class="btnrow"><button class="btn-ghost danger" data-act="fb-off">Se déconnecter de Google</button><button class="btn-ghost danger" data-act="fb-delete">Supprimer mon compte</button></div>`
     :`<p class="dtext">Sauvegarde automatique de tes séances sur ton compte Google. Pratique si tu changes de téléphone, et nécessaire pour le classement entre potes.</p><button class="btn btn-google" data-act="fb-login">${gg}Se connecter avec Google</button>`}
-    ${gOn||!fbW?`<div class="sep"></div>${gBlock}`:''}</section>`}
+    ${gOn||!fbW||fbOn()?`<div class="sep"></div>${gBlock}`:''}</section>`}
 
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&cloudTimer){clearTimeout(cloudTimer);cloudPush()}if(document.visibilityState==='hidden'&&fbTimer){clearTimeout(fbTimer);fbPush()}});
 

@@ -1,35 +1,60 @@
 rules_version = '2';
-// Règles Firestore de Carnet de fonte : à coller dans la console Firebase
-// (Firestore Database → Règles → Publier).
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Sauvegarde personnelle et copies datées : chacun ne lit et n'écrit que les siennes.
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
-    }
+    function self(id) { return request.auth != null && request.auth.uid == id; }
+    // Après passage au format transactionnel, refuser les lots des anciens clients
+    // qui remplaceraient le manifeste en perdant les suppressions.
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow get, create, delete: if self(uid);
+      allow update: if self(uid) && (resource.data.get('schema',1) < 2
+        || request.resource.data.get('schema',1) >= 2);
+    }
+    match /users/{uid}/{collectionName}/{document=**} {
+      allow read, write: if self(uid);
     }
 
-    // Profil du classement : lisible par les utilisateurs connectés,
-    // modifiable uniquement par son propriétaire, et limité aux stats prévues.
+    // Chaque personne accorde son propre consentement. Chacune peut le révoquer.
+    match /grants/{owner}/friends/{peer} {
+      allow read: if self(owner);
+      allow create, update: if self(owner) && peer != owner
+        && request.resource.data.keys().hasOnly(['accepted'])
+        && request.resource.data.accepted == true;
+      allow delete: if self(owner) || self(peer);
+    }
+    function mutual(a,b) {
+      return exists(/databases/$(database)/documents/grants/$(a)/friends/$(b))
+          && exists(/databases/$(database)/documents/grants/$(b)/friends/$(a));
+    }
+    function countOK(n) { return n is int && n >= 0; }
+    function stats(s) {
+      return s is map && s.keys().hasOnly(['n','vol','kcal','min','sets'])
+        && countOK(s.n) && countOK(s.vol) && countOK(s.kcal)
+        && countOK(s.min) && countOK(s.sets);
+    }
+    function lifts(s) {
+      return s is map && s.keys().hasOnly(['Développé couché','Squat','Soulevé de terre','Développé militaire'])
+        && countOK(s.get('Développé couché',0)) && countOK(s.get('Squat',0))
+        && countOK(s.get('Soulevé de terre',0)) && countOK(s.get('Développé militaire',0));
+    }
+    function nickname(n) { return n is string && n.size() > 0 && n.size() <= 24; }
+    function profile(p) {
+      return p.keys().hasOnly(['app','v','name','updated','week','w','m','streak','total','best'])
+        && p.app == 'carnet-fonte-profil' && p.v == 1 && nickname(p.name)
+        && countOK(p.updated) && countOK(p.week) && countOK(p.streak) && countOK(p.total)
+        && stats(p.w) && stats(p.m) && lifts(p.best);
+    }
     match /profiles/{uid} {
-      allow read: if request.auth != null;
-      allow delete: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['app', 'v', 'name', 'updated', 'week', 'w', 'm', 'streak', 'total', 'best'])
-        && request.resource.data.name is string && request.resource.data.name.size() <= 24;
+      allow get: if self(uid) || (request.auth != null && mutual(uid,request.auth.uid));
+      allow list: if false;
+      allow delete: if self(uid);
+      allow create, update: if self(uid) && profile(request.resource.data);
     }
-
-    // Invitations du classement : quand A ajoute B, A dépose un mot chez B
-    // pour que B l'ajoute automatiquement. Seul B les lit ; B ou A peuvent les effacer.
     match /invites/{to}/from/{from} {
-      allow create, update: if request.auth != null && request.auth.uid == from && from != to
-        && request.resource.data.keys().hasOnly(['name', 't'])
-        && request.resource.data.name is string && request.resource.data.name.size() <= 24;
-      allow read: if request.auth != null && request.auth.uid == to;
-      allow delete: if request.auth != null && (request.auth.uid == to || request.auth.uid == from);
+      allow create, update: if self(from) && from != to
+        && request.resource.data.keys().hasOnly(['name','t'])
+        && nickname(request.resource.data.name) && countOK(request.resource.data.t);
+      allow read: if self(to);
+      allow delete: if self(to) || self(from);
     }
   }
 }
