@@ -66,8 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='6.5';
-/* ================= Appli Android (Capacitor) ================= */
+\n/* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
 async function nativeExport(txt){const name=`carnet-fonte-${new Date().toISOString().slice(0,10)}.json`;
@@ -661,7 +660,21 @@ function renderEditor(){const el=$('#ed');const T=ui.editorOpen?edTarget():null;
   el.hidden=false;el.innerHTML=editorHTML(T);
   const nb=el.querySelector('.sheet-body');if(nb)nb.scrollTop=st;
   el.querySelectorAll('.ex-note').forEach(autosize)}
+function expressHTML(workout){
+  const next=workout.exercises.find(e=>e.sets.some(s=>!s.done));
+  const index=next?.sets.findIndex(s=>!s.done);
+  return `<div class="sheet-head"><button class="btn-ghost" data-act="ed-min">Réduire</button>
+    <div class="ed-clock"><span data-elapsed>${fmtDur(Date.now()-workout.start)}</span></div>
+    <button class="btn btn-primary sm" data-act="ed-finish">Terminer</button></div>
+    <div class="sheet-body"><div class="wrapx ed-wrap">
+    <h2>Mode séance express</h2><p aria-live="polite">${next?esc(ex(next.exId).name)+' · '+TR('Série')+' '+(index+1):TR('Toutes les séries sont validées.')}</p>
+    ${next?exCardHTML(next,true,{}):''}
+    </div></div><div class="express-actions">
+    ${next?`<button class="btn btn-primary block" data-act="set-done:${next.uid}:${index}">Valider la série suivante</button>`:''}
+    <button class="btn btn-soft block" data-act="express-toggle">Revenir à la séance complète</button></div>`
+}
 function editorHTML(T){const W=ui.edMode==='workout';
+  if(W&&T.express)return expressHTML(T);
   let stats='';if(W){const{v,n}=activeStats();stats=`<div class="ed-stats"><div><span class="k">Volume</span><span class="v" id="st-vol">${fmtVol(v)}</span></div><div><span class="k">Séries</span><span class="v" id="st-sets">${n}</span></div><div><span class="k">Début</span><span class="v">${fmtHour(T.start)}</span></div></div>`}
   return`<div class="sheet-head">
     <button class="btn-ghost" data-act="ed-min">${W?icon('chev-down')+'Réduire':'Annuler'}</button>
@@ -672,6 +685,7 @@ function editorHTML(T){const W=ui.edMode==='workout';
     ${W&&T.prevNote?`<p class="prevnote">${icon('book')}<span><b>La dernière fois :</b> ${esc(T.prevNote)}</span></p>`:''}
     ${W?`<textarea class="ex-note wnote" data-f="wnote" rows="1" placeholder="Note de séance : forme, sommeil, douleur…">${esc(T.note||'')}</textarea>`:''}
     ${stats}
+    ${W&&T.exercises.length?`<button class="btn btn-soft block" data-act="express-toggle">Mode séance express</button>`:''}
     ${T.exercises.length?(()=>{const L=ssLetters(T.exercises);return T.exercises.map(E=>exCardHTML(E,W,L)).join('')})():`<div class="empty">${platesHTML()}<b>${W?'Séance vide':'Routine vide'}</b>Ajoute tes exercices depuis l'annuaire.</div>`}
     <button class="btn btn-soft block" data-act="ed-add-ex">${icon('plus')}Ajouter des exercices</button>
     ${W?`<button class="btn-ghost block danger" data-act="ed-cancel">Abandonner la séance</button>`:''}
@@ -849,14 +863,14 @@ function chartSVG(pts,unit){
   ${pts.map((p,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${i===pts.length-1?4.5:3}" class="pt ${i===pts.length-1?'end':''}"/>`).join('')}
   <text x="${L}" y="${H-6}" class="tx">${d(pts[0].t)}</text><text x="${W-R}" y="${H-6}" text-anchor="end" class="tx">${d(pts[pts.length-1].t)}</text></svg>`}
 const AANIM=id=>{try{return typeof ANIM!=='undefined'&&ANIM.has(id)}catch(e){return false}};
-function mediaHTML(X){const inf=INFO[X.id]||{};
+function mediaHTML(X,allowAnimation=true){const inf=INFO[X.id]||{};
   /* Une animation vaut mieux que deux poses fixes : quand elle existe, elle passe devant.
      muted + playsinline sont obligatoires pour que la lecture automatique parte sur iPhone. */
-  if(AANIM(X.id))return`<figure class="media-wrap"><div class="media anim" id="media">
+  if(allowAnimation&&AANIM(X.id))return`<figure class="media-wrap"><div class="media anim" id="media">
     <video class="f0" src="media/anim/${encodeURIComponent(X.id)}.mp4" poster="media/anim-t/${encodeURIComponent(X.id)}.webp"
-      autoplay loop muted playsinline preload="metadata" aria-label="${esc(X.name)}"
-      onerror="this.closest('.media-wrap').remove()"></video></div>
-  <figcaption><span></span><span class="credit">Animation : Open Exercise Figures (CC0)</span></figcaption></figure>`;
+      loop muted playsinline preload="metadata" controls aria-label="${esc(X.name)}"
+      onerror="animationFallback(this)"></video></div>
+  <figcaption><button type="button" class="btn-ghost anim-speed" data-act="anim-speed" aria-pressed="false">Ralenti ½×</button><span class="credit">Animation : Open Exercise Figures (CC0)</span></figcaption></figure>`;
   if(inf.rp&&!inf.img){const CR='Illustrations : <a href="https://repdb.co" target="_blank" rel="noopener">Exercise data by RepDB (repdb.co)</a>',u=t=>`src="media/repdb/${inf.rp}-${t}.webp"`;
     if(inf.rp1)return`<figure class="media-wrap"><div class="media gifonly rp" id="media"><img class="f0" ${u('main')} alt="${esc(X.name)}" onerror="this.closest('.media-wrap').remove()"></div><figcaption><span></span><span class="credit">${CR}</span></figcaption></figure>`;
     return`<figure class="media-wrap"><div class="media rp ${ui.mediaSplit?'split':''}" id="media"><img class="f0" ${u('start')} alt="${esc(X.name)} : position de départ" onerror="this.closest('.media-wrap').remove()"><img class="f1" loading="lazy" ${u('peak')} alt="${esc(X.name)} : position d'arrivée"></div>
@@ -868,6 +882,12 @@ function mediaHTML(X){const inf=INFO[X.id]||{};
   if(!inf.img){if(!MAIN_M.includes(X.muscle))return'';return`<figure class="media-wrap"><div class="musmap">${bodySVG({},m=>m===X.muscle?'rs-target':'rs-n')}</div><figcaption><span class="credit">Muscle travaillé : <b>${esc(X.muscle)}</b></span></figcaption></figure>`}
   return`<figure class="media-wrap"><div class="media ${ui.mediaSplit?'split':''}" id="media"><img class="f0" ${imgAttr(inf.img,0)} alt="${esc(X.name)} : position de départ" onerror="this.closest('.media-wrap').remove()"><img class="f1" loading="lazy" ${imgAttr(inf.img,1)} alt="${esc(X.name)} : position d'arrivée"></div>
   <figcaption><button class="btn-ghost" data-act="media-mode">${icon('film')}<span id="media-lbl">${ui.mediaSplit?'Voir l\'animation':'Voir les 2 positions'}</span></button><span class="credit">Photos : Free Exercise DB</span></figcaption></figure>`}
+function animationFallback(video){
+  const figure=video.closest('.media-wrap');
+  const id=decodeURIComponent(video.getAttribute('src').split('/').pop().replace(/\.mp4$/,''));
+  if(!figure)return;
+  figure.outerHTML=mediaHTML(ex(id),false);hydrate()
+}
 function howHTML(X){const inf=INFO[X.id];if(!inf||!inf.s||!inf.s.length)return'';
   return`<section class="how"><h2>Comment faire</h2><ol class="howl">${inf.s.map(t=>`<li>${esc(t)}</li>`).join('')}</ol>${inf.tip?`<p class="tip"><b>Conseil</b>${esc(inf.tip)}</p>`:''}</section>`}
 function exDetailHTML(id){const X=ex(id),T=X.type,ses=sessionsFor(id),all=ses.flatMap(s=>s.sets).filter(s=>s.t!=='w');
@@ -1011,6 +1031,18 @@ function mergeImport(d){
 
 /* ================= Actions ================= */
 const ACTS={
+  'gym-manage'(){gymManage()},
+  'gym-edit'(id){gymEdit(id)},
+  'express-toggle'(){
+    if(!S.active)return;
+    S.active.express=!S.active.express;save();renderEditor()
+  },
+  'anim-speed'(){
+    const video=$('#media video'),button=$('[data-act="anim-speed"]');
+    if(!video||!button)return;
+    const slow=video.playbackRate===1;
+    video.playbackRate=slow?0.5:1;button.setAttribute('aria-pressed',String(slow))
+  },
   tab(t){ui.tab=t;renderMain()},
   'start-empty'(){ensureNoActive(()=>startFrom({name:defaultName(),exercises:[]},null))},
   'start-routine'(id){const r=S.routines.find(r=>r.id===id);if(r)ensureNoActive(()=>startFrom(r,r.id))},
@@ -1297,7 +1329,7 @@ const GEN_ZONES={auto:['Selon ma récup',null],full:['Corps entier',['Quadriceps
 const GEN_EQ=[['Barre',['Barre','Barre EZ','Smith']],['Haltères',['Haltères']],['Machines et poulies',['Machine','Poulie']],['Poids du corps',['Poids du corps']],['Kettlebell',['Kettlebell']],['Élastique',['Élastique']]];
 const HYBRID=/squat|fente|step-up|burpee|planche|pont|tirage vertical|thruster/;const LEGS=new Set(['Quadriceps','Ischios','Fessiers','Mollets','Adducteurs']);
 const COMPOUND=/^(developpe|squat|souleve|rowing|tractions|dips|presse|fentes?|hip thrust|tirage|good morning|epaule|arrache|thruster|hack|pompes)/;
-function genWorkout(o){const n={30:4,45:5,60:6,75:7,90:8}[o.dur]||5;const eq=new Set(GEN_EQ.filter(([l])=>o.eq.includes(l)).flatMap(x=>x[1]));const U=usesMap(),F=new Set(S.fav||[]);
+function genWorkout(o){const n={30:4,45:5,60:6,75:7,90:8}[o.dur]||5;const eq=new Set(o.equipment||GEN_EQ.filter(([l])=>o.eq.includes(l)).flatMap(x=>x[1]));const U=usesMap(),F=new Set(S.fav||[]);
   let slots;if(o.zone==='auto'){const f=fatigue();const big=['Quadriceps','Dos','Pectoraux','Ischios','Épaules','Fessiers','Biceps','Triceps','Mollets','Abdos'];const ready=big.filter(m=>recState(f[m])!=='tired').sort((a,b)=>f[a]-f[b]);
     slots=[];for(let i=0;slots.length<n&&i<20;i++)slots.push((ready.length?ready:big)[i%Math.max(1,(ready.length?ready:big).length)])}else slots=GEN_ZONES[o.zone][1];
   while(slots.length<n)slots=slots.concat(slots);slots=slots.slice(0,n);
@@ -1307,12 +1339,36 @@ function genWorkout(o){const n={30:4,45:5,60:6,75:7,90:8}[o.dur]||5;const eq=new
     C=C.map(x=>[sc(x),x]).sort((a,b)=>b[0]-a[0]);const X=C[0][1];used.add(X.id);words.add(firstWord(X.name));
     const comp=COMPOUND.test(norm(X.name));const reps=X.type==='t'?'45':comp?'8':'12';out.push({exId:X.id,rest:comp?150:75,sets:Array.from({length:comp&&n<=6?4:3},()=>({t:'n',a:'',b:reps}))})});
   return{name:'Séance générée · '+(o.zone==='auto'?'récup':GEN_ZONES[o.zone][0].split(' (')[0].toLowerCase()),exercises:out}}
-function genDlg(zone){const g=S.settings.gen||{dur:60,zone:'full',eq:GEN_EQ.map(x=>x[0])};if(zone)g.zone=zone;
+function gymManage(){
+  const gyms=S.settings.gyms||[];
+  openDlg({title:'Mes salles',html:gyms.map(g=>`<button class="btn btn-soft block gym-row" data-act="gym-edit:${esc(g.id)}">${esc(g.name)} · ${g.equipment.length}</button>`).join(''),
+    buttons:[{label:'Ajouter une salle',kind:'primary',fn:()=>gymEdit()},{label:'Retour au générateur',kind:'soft',fn:()=>genDlg()}]})
+}
+function gymEdit(id){
+  const gyms=S.settings.gyms||[],gym=gyms.find(g=>g.id===id);
+  openDlg({title:gym?'Modifier la salle':'Ajouter une salle',
+    html:`<label class="fld"><span>Nom de la salle</span><input id="gym-name" maxlength="60" value="${esc(gym?.name||'')}"></label>
+    <fieldset class="gen-eq"><legend>Équipement</legend>${EQUIP.map(e=>`<label class="ck"><input type="checkbox" value="${esc(e)}" ${(gym?.equipment||['Poids du corps']).includes(e)?'checked':''}>${esc(e)}</label>`).join('')}</fieldset><p class="derr" id="gym-error" role="alert"></p>`,
+    buttons:[{label:'Enregistrer',kind:'primary',fn:()=>{
+      const name=$('#gym-name').value.trim(),equipment=[...document.querySelectorAll('#dlg .gen-eq input:checked')].map(e=>e.value);
+      if(!name||!equipment.length){$('#gym-error').textContent='Indique un nom et au moins un équipement.';return false}
+      const updated={id:gym?.id||uid(),name,equipment};
+      S.settings.gyms=gym?gyms.map(g=>g.id===id?updated:g):[...gyms,updated];
+      S.settings.gymId=updated.id;save();gymManage()
+    }},...(gym?[{label:'Supprimer la salle',kind:'danger',fn:()=>confirmDlg('Supprimer la salle ?',gym.name,'Supprimer',()=>{
+      S.settings.gyms=gyms.filter(g=>g.id!==id);if(S.settings.gymId===id)S.settings.gymId='';save();gymManage()
+    })}]:[]),{label:'Annuler',kind:'soft',fn:()=>gymManage()}]})
+}
+function genDlg(zone){const g={...(S.settings.gen||{dur:60,zone:'full',eq:GEN_EQ.map(x=>x[0])})};if(zone)g.zone=zone;
   openDlg({title:'Générer une séance',html:`<label class="fld"><span>Durée</span><select class="sel" id="g-dur">${[30,45,60,75,90].map(d=>`<option value="${d}" ${g.dur==d?'selected':''}>${d} min</option>`).join('')}</select></label>
     <label class="fld"><span>Zone</span><select class="sel" id="g-zone">${Object.entries(GEN_ZONES).map(([k,[l]])=>`<option value="${k}" ${g.zone===k?'selected':''}>${l}</option>`).join('')}</select></label>
-    <div class="fld"><span>Matériel disponible</span><div class="gen-eq">${GEN_EQ.map(([l])=>`<label class="ck"><input type="checkbox" value="${esc(l)}" ${g.eq.includes(l)?'checked':''}>${esc(l)}</label>`).join('')}</div></div><p class="derr" id="g-err" hidden></p>`,
+    <label class="fld"><span>Salle</span><select class="sel" id="g-gym"><option value="">Matériel manuel</option>${(S.settings.gyms||[]).map(gym=>`<option value="${esc(gym.id)}" ${S.settings.gymId===gym.id?'selected':''}>${esc(gym.name)}</option>`).join('')}</select></label>
+    <button class="btn btn-soft block" data-act="gym-manage">Gérer mes salles</button>
+    <div class="fld"><span>Matériel disponible en mode manuel</span><div class="gen-eq">${GEN_EQ.map(([l])=>`<label class="ck"><input type="checkbox" value="${esc(l)}" ${g.eq.includes(l)?'checked':''}>${esc(l)}</label>`).join('')}</div></div><p class="derr" id="g-err" hidden></p>`,
   buttons:[{label:'Générer',kind:'primary',fn:()=>{const o={dur:+$('#g-dur').value,zone:$('#g-zone').value,eq:[...document.querySelectorAll('.gen-eq input:checked')].map(i=>i.value)};
-    if(!o.eq.length){const e=$('#g-err');e.textContent='Coche au moins un matériel.';e.hidden=false;return false}S.settings.gen=o;save();genShow(o,genWorkout(o))}},{label:'Annuler',kind:'soft'}]})}
+    const gym=(S.settings.gyms||[]).find(g=>g.id===$('#g-gym').value);
+    if(gym)o.equipment=gym.equipment;
+    if(!gym&&!o.eq.length){const e=$('#g-err');e.textContent='Coche au moins un matériel.';e.hidden=false;return false}S.settings.gymId=gym?.id||'';S.settings.gen={dur:o.dur,zone:o.zone,eq:o.eq};save();genShow(o,genWorkout(o))}},{label:'Annuler',kind:'soft'}]})}
 function genShow(o,W){if(!W.exercises.length)return openDlg({title:'Aucun exercice trouvé',html:'<p class="dtext">Avec ce matériel, je ne trouve rien pour cette zone. Coche plus de matériel.</p>',buttons:[{label:'Modifier',kind:'primary',fn:()=>{genDlg();return false}},{label:'Fermer',kind:'soft'}]});
   ui.gen=W;openDlg({title:W.name,html:`<ol class="genl">${W.exercises.map((e,i)=>{const X=ex(e.exId);return`<li>${avHTML(X)}<span class="xt"><span class="t">${esc(X.name)}</span><span class="s">${e.sets.length} × ${e.sets[0].b}${X.type==='t'?' s':' reps'} · ${esc(X.muscle)}</span></span><button class="icon-btn" data-act="gen-swap:${i}" aria-label="Changer cet exercice">${icon('refresh')}</button></li>`}).join('')}</ol><p class="dtext" style="font-size:13px">Touche ↻ pour changer un exercice.</p>`,
   buttons:[{label:'Démarrer',kind:'primary',fn:()=>{ensureNoActive(()=>startFrom(ui.gen,null))}},{label:'Enregistrer comme routine',kind:'soft',fn:()=>{S.routines.push({id:uid(),name:ui.gen.name.replace('Séance générée · ','Générée · '),exercises:clone(ui.gen.exercises)});save();renderMain();flash('Routine enregistrée')}},{label:'Régénérer',kind:'soft',fn:()=>{genShow(o,genWorkout(o));return false}},{label:'Fermer',kind:'soft'}]})}

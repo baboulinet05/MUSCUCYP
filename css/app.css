@@ -575,3 +575,13 @@ body.st-on{overflow:hidden}
 .trend.down{color:var(--muted)}
 .trend b{color:var(--fg)}
 .story.st-pause .st-bars{opacity:.35;transition:opacity .2s}
+
+/* Lecteur des exercices */
+.media.anim{border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 30px #0002}
+.anim-speed{min-height:44px;padding-inline:12px;border:1px solid var(--line);border-radius:12px}
+.anim-speed[aria-pressed=true]{background:var(--raised);font-weight:700}
+.anim-speed:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+
+.express-actions{padding:10px 16px max(12px,env(safe-area-inset-bottom));display:grid;gap:8px;background:var(--raised)}
+.express-actions .btn,.gym-row{min-height:48px}
+.gym-row{margin-bottom:8px}

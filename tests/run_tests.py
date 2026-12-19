@@ -83,6 +83,27 @@ with sync_playwright() as p:
         pg = ctx.new_page(); pg.on('pageerror', lambda e: ERRS.append(str(e)))
         pg.goto(URL); pg.wait_for_timeout(1200); return pg
 
+    print("Prototype 6.6")
+    pilot = page(OLD_SAVE)
+    pilot.evaluate("closeDlg();pushDetail({kind:'ex',id:'pompe-archer'})")
+    pilot.locator('video').wait_for()
+    check('animation accessible et au repos à l’ouverture', pilot.evaluate("document.querySelector('video').controls && document.querySelector('video').paused"))
+    pilot.locator('[data-act="anim-speed"]').click()
+    check('ralenti et état annoncé', pilot.evaluate("document.querySelector('video').playbackRate===0.5 && document.querySelector('[data-act=anim-speed]').getAttribute('aria-pressed')==='true'"))
+    pilot.locator('[data-act="anim-speed"]').click()
+    check('retour à la vitesse normale', pilot.evaluate("document.querySelector('video').playbackRate===1"))
+    pilot.evaluate("document.querySelector('video').dispatchEvent(new Event('error'))")
+    check('illustration ou schéma conservé après une erreur vidéo', pilot.evaluate("!document.querySelector('video') && !!document.querySelector('.media-wrap')"))
+    check('générateur limité aux équipements exacts de la salle', pilot.evaluate("""()=>{
+      const out=genWorkout({dur:30,zone:'full',eq:[],equipment:['Haltères']}).exercises;
+      return out.length>0&&out.every(e=>ex(e.exId).equip==='Haltères')
+    }"""))
+    pilot.evaluate("ui.detail=[];renderDetail();startFrom(S.routines[0],null);ACTS['express-toggle']()")
+    check('séance express accessible par le parcours normal', pilot.evaluate("S.active.express && !!document.querySelector('.express-actions [data-act^=set-done]')"))
+    pilot.evaluate("ACTS['express-toggle']()")
+    check('retour à la même séance complète', pilot.evaluate("S.active.express===false && !document.querySelector('.express-actions')"))
+    pilot.context.close()
+
     print("SDK Google hébergé avec l'appli")
     # une appli installée n'arrive pas toujours à charger un module servi par un autre
     # domaine : si le SDK repart chez gstatic, la connexion Google casse à nouveau.
