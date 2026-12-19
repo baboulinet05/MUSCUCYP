@@ -1,6 +1,7 @@
 // Usage documenté dans tests/README.md. Hôte local et projet fictif imposés.
 const {initializeTestEnvironment,assertFails,assertSucceeds}=require('@firebase/rules-unit-testing');
-const {doc,setDoc,getDoc,getDocs,collection,deleteDoc}=require('firebase/firestore');
+const {doc,setDoc,getDoc,getDocs,collection,deleteDoc,writeBatch,getDocFromServer}=require('firebase/firestore');
+const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 async function run(){
@@ -47,7 +48,20 @@ async function run(){
     await allow(setDoc(doc(a,'users/alice'),{schema:2,n:1}));
     await deny(setDoc(doc(a,'users/alice'),{n:1}));
     await allow(setDoc(doc(a,'users/alice'),{schema:2,n:2}));
-    console.log('OK : 38 contrôles Firestore')
+    // Le client 6.4 écrit les fragments et le manifeste dans le même lot.
+    const ref=doc(b,'users/bob'),chunk=doc(b,'users/bob/chunks/0');
+    function upload(meta,d){
+      const batch=writeBatch(b);
+      batch.set(chunk,{d});batch.set(ref,{n:1,...meta});
+      return batch.commit()
+    }
+    await allow(upload({ver:'6.4'},'ancien'));
+    await allow(upload({ver:'6.4'},'ancien modifié'));
+    await allow(upload({ver:'6.5',schema:2},'fusion'));
+    await deny(upload({ver:'6.4'},'obsolète'));
+    assert.equal((await getDocFromServer(chunk)).data().d,'fusion');
+    assert.equal((await getDocFromServer(ref)).data().schema,2);
+    console.log('OK : 44 contrôles Firestore')
   }finally{await env.cleanup()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
