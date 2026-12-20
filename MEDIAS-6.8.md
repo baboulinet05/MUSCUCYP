@@ -8,7 +8,7 @@ Le catalogue contient 2 016 exercices. Avant et après cette passe, 845 ont une 
 
 | Source | Statut |
 |---|---|
-| Open Exercise Figures | Attribution CC0 héritée du dépôt et conservée sur les 845 clips. L’amont indiqué dans le dépôt était inaccessible lors de cette passe. Conserver cette distinction dans toute vérification future. [Lien amont](https://github.com/AbanoubAmir/open-exercise-figures) |
+| Open Exercise Figures | La [déclaration de portée](https://github.com/AbanoubAmir/open-exercise-figures/blob/e70493854afa3a8ceb6d049e975b81f0c9d08f8c/README.md#license) et le [texte CC0 1.0](https://github.com/AbanoubAmir/open-exercise-figures/blob/e70493854afa3a8ceb6d049e975b81f0c9d08f8c/LICENSE-CC0.txt) ont été vérifiés au commit `e704938`. La déclaration couvre les animations, figures, modèles et textes. Le code de rendu est sous [MIT-0](https://github.com/AbanoubAmir/open-exercise-figures/blob/e70493854afa3a8ceb6d049e975b81f0c9d08f8c/LICENSE-MIT-0.txt). Les commits d’import `d36579a` et `1a8ca77` rattachent les clips de Carnet de fonte à cette source, après rendu et conversion locaux. Les 845 correspondances anatomiques ne font pas l’objet d’une certification individuelle. |
 | Free Exercise DB | Photos sous Unlicense selon le dépôt source. [Licence](https://github.com/yuhonas/free-exercise-db) |
 | Open Exercise Illustrations | Poses fixes CC0. L’auteur signale des défauts possibles de prise, de câbles ou de machines. [Source et limites](https://github.com/hitmanrepo/open-exercise-illustrations) |
 | RepDB | Illustrations existantes avec attribution. L’ensemble gratuit fournit des poses fixes. Les clips Standard et leurs aperçus commerciaux n’ont pas été intégrés. [Conditions de RepDB](https://github.com/RepDB/exercise-dataset) |
