@@ -5,9 +5,9 @@ quand tu modifies `index.html`, tu recopies et tu recompiles (voir « Mettre à 
 
 ## Ce qui est déjà prêt
 
-- Le projet Android : identifiant `fr.carnetdefonte.app`, cible Android 16 (API 36), version 7.0.
+- Le projet Android : identifiant `fr.carnetdefonte.app`, cible Android 16 (API 36), version 7.1.
 
-Pour la validation de la 6.8, utiliser les artefacts du workflow Android sur `dev/6.8-validation`. Cette branche vérifie la compilation et permet de récupérer un APK de test dans GitHub Actions. L’envoi au Play Store est réservé au workflow sur `main`.
+Pour tester une version avant publication, récupère l'APK produit par le workflow Android de la branche concernée dans GitHub Actions. L'envoi au Play Store est réservé au workflow sur `main`, et il dépose toujours un brouillon : la mise en production reste un geste manuel dans la Play Console.
 - L'icône, l'écran de démarrage et l'icône de notification.
 - La notification de fin de repos quand l'écran est verrouillé, le bouton retour d'Android, l'export de
   sauvegarde par le menu Partager.
@@ -71,7 +71,7 @@ en général 1 à 7 jours.
 Carnet de fonte
 
 **Description courte (80 caractères max)**
-Carnet de muscu gratuit et sans pub : programme, 1 400 exercices, progression.
+Carnet de muscu gratuit et sans pub : programme, 2 016 exercices, progression.
 
 **Description complète**
 Carnet de fonte est le carnet de musculation français, gratuit, sans pub et sans abonnement.
@@ -88,12 +88,19 @@ PENDANT LA SÉANCE
 • Minuteur de repos, séries d'échauffement, drop sets, supersets, RIR
 • Remplacement d'un exercice en un geste quand la machine est prise
 
-PLUS DE 1 400 EXERCICES ILLUSTRÉS
+PLUS DE 2 000 EXERCICES ILLUSTRÉS
 • Photos ou illustrations, étapes en français, conseils et vidéos de démonstration
 • Poids libres, machines guidées, poulies, poids du corps, élastiques, mobilité
 • Favoris et recherche aussi en anglais (chest press, lat pulldown…)
 
+PROGRAMMES SUR PLUSIEURS SEMAINES
+• Des cycles de 4 à 12 semaines, séance par séance
+• Charges proposées d'une semaine à l'autre et semaines de récupération
+• Séance reportée, séance cochée : le programme suit, tu restes maître
+
 PROGRESSION
+• Tableau de bord : volume, séries, régularité, records, par période
+• Comparaison avec la période précédente et muscles travaillés
 • Records, 1RM estimé, graphiques, bilan du mois, calories estimées
 • Carte de récupération musculaire et muscles négligés
 • 42 badges à débloquer
@@ -112,7 +119,7 @@ TES DONNÉES T'APPARTIENNENT
 L'appli passe toute seule en anglais quand le téléphone est en anglais (réglable dans Réglages → Langue).
 
 **Short description**
-Free workout log, no ads: program, 1,400 exercises, progress tracking.
+Free workout log, no ads: program, 2,016 exercises, progress tracking.
 
 **Full description**
 Carnet de fonte is a free workout log with no ads and no subscription.
@@ -129,11 +136,18 @@ DURING YOUR WORKOUT
 • Rest timer on the lock screen, warm-up sets, drop sets, supersets, RIR
 • Swap an exercise in one tap when the machine is taken
 
-OVER 1,400 ILLUSTRATED EXERCISES
+OVER 2,000 ILLUSTRATED EXERCISES
 • Photos or illustrations, step-by-step instructions and demo videos
 • Free weights, machines, cables, bodyweight, bands, mobility
 
+MULTI-WEEK PROGRAMS
+• 4 to 12-week cycles, workout by workout
+• Suggested weights week to week, with recovery weeks
+• Reschedule or tick off a workout: the program follows, you stay in charge
+
 PROGRESS
+• Dashboard: volume, sets, consistency and records, by period
+• Comparison with the previous period and muscles worked
 • Records, estimated 1RM, charts, monthly report (PDF), estimated calories
 • Muscle recovery map and neglected muscles
 • 42 badges to unlock

@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='7.0';
+const APP_VERSION='7.1';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -245,6 +245,9 @@ function rebuildIndex(){EXI={};for(const e of BUILTIN)EXI[e.id]=e;for(const e of
 rebuildIndex();
 const ex=id=>EXI[id]||{id,name:'Exercice supprimé',muscle:'—',equip:'—',type:'w'};
 const allEx=()=>Object.values(EXI);
+/* Le nombre d'exercices était écrit en dur dans l'accueil ("1 600") et il avait
+   vieilli : le catalogue en compte bien plus. On le compte, il ne mentira plus. */
+const nbExercices=()=>BUILTIN.length.toLocaleString(EN?'en-US':'fr-FR');
 
 /* ================= UI state ================= */
 const ui={calMonth:null,mediaSplit:false,tab:'seance',editorOpen:false,edMode:'workout',draft:null,picker:null,detail:[],xq:'',xMuscle:'Tous',xEquip:''};
@@ -292,7 +295,9 @@ function score(type,sets){let best=0;for(const s of sets){if(s.t==='w')continue;
 function maxA(sets){let m=0;for(const s of sets)if(s.t!=='w'&&(+s.b||0)>0)m=Math.max(m,+s.a||0);return m}
 function sessionsFor(id){return S.history.map(w=>{const sets=w.exercises.filter(e=>e.exId===id).flatMap(e=>e.sets);return sets.length?{w,sets}:null}).filter(Boolean)}
 function usesMap(){const m={};for(const w of S.history)for(const e of w.exercises)m[e.exId]=(m[e.exId]||0)+1;return m}
-function recentIds(){const seen=[];for(const w of S.history)for(const e of w.exercises)if(!seen.includes(e.exId))seen.push(e.exId);return seen}
+/* Le "includes" dans la boucle rendait le cout quadratique : 5,8 ms a 600
+   seances contre 0,2 ms a 90. Un Set garde l'ordre d'apparition sans le cout. */
+function recentIds(){const vus=new Set();for(const w of S.history)for(const e of w.exercises)vus.add(e.exId);return [...vus]}
 function computePRs(rec){const prs=[],seen=new Set();for(const e of rec.exercises){if(seen.has(e.exId))continue;seen.add(e.exId);const X=ex(e.exId);
   const old=S.history.flatMap(w=>w.exercises.filter(x=>x.exId===e.exId).flatMap(x=>x.sets));if(!old.length)continue;
   const now=rec.exercises.filter(x=>x.exId===e.exId).flatMap(x=>x.sets);
@@ -2179,7 +2184,7 @@ function onbProgram(o){const n=+o.days,eq=ONB_EQ[o.where],dur=o.lvl==='deb'?45:o
     return{id:uid(),name,exercises:W.exercises}})}
 function onbShouldShow(){if(S.settings.onboarded)return false;if(S.history.length||S.custom.length||S.routines.some(r=>!/· exemple$/.test(r.name))){S.settings.onboarded=1;save();return false}return true}
 function onbHTML(){const o=ui.onb||(ui.onb={step:0,a:{}});const top=`<div class="sheet-head"><button class="btn-ghost" data-act="onb-skip">Passer</button><div class="sh-title">${o.step&&o.step<=ONB_Q.length?`${o.step} / ${ONB_Q.length}`:''}</div><span style="width:70px"></span></div>`;
-  if(o.step===0)return top+`<div class="sheet-body"><div class="wrapx dwrap onb"><div class="onb-hero"><img src="media/logo.svg" alt="" class="onb-logo"><h1>Carnet de fonte</h1><p>Ton carnet de muscu : 1 600 exercices, tes records, ta progression. Gratuit, sans pub, sans abonnement.</p></div>
+  if(o.step===0)return top+`<div class="sheet-body"><div class="wrapx dwrap onb"><div class="onb-hero"><img src="media/logo.svg" alt="" class="onb-logo"><h1>Carnet de fonte</h1><p>Ton carnet de muscu : <span class="notr">${nbExercices()}</span> exercices, tes records, ta progression. Gratuit, sans pub, sans abonnement.</p></div>
     <p class="dtext">Réponds à 4 questions et je te prépare un programme complet, avec ton planning de la semaine.</p>
     <button class="btn btn-primary block lg" data-act="onb-next">C'est parti</button><button class="btn btn-soft block" data-act="onb-restore">J'ai déjà une sauvegarde</button></div></div>`;
   if(o.step<=ONB_Q.length){const[k,q,opts]=ONB_Q[o.step-1];return top+`<div class="sheet-body"><div class="wrapx dwrap onb"><div class="wu-prog">${ONB_Q.map((_,i)=>`<i class="${i<o.step-1?'on':i===o.step-1?'cur':''}"></i>`).join('')}</div><h2 class="onb-q">${q}</h2>
