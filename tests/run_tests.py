@@ -152,7 +152,7 @@ with sync_playwright() as p:
     off.evaluate("fetch('lib/firebase/firebase-classique.js').then(r=>r.text())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.4' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.5' && EN && BUILTIN.length===2016"))
     check('SDK Google disponible hors ligne après un premier usage',off.evaluate("""async()=>{
       const r=await fetch('lib/firebase/firebase-classique.js');
       return r.ok && (await r.text()).includes('FBSDK')
@@ -926,6 +926,46 @@ with sync_playwright() as p:
       const r=S.programs.find(p=>p.name==='Prog res1');
       return !!r&&r.id!=='res1'&&!S.programs.some(p=>p.id==='res1')&&cloud.some(p=>p.id===r.id)
         &&S.removedItems.includes('programs/res1')}"""))
+    check('préférences : la plus récente l’emporte, les valeurs invalides sont ignorées', sy.evaluate("""()=>{
+      const l={...S,settings:{...S.settings,prefsAt:100,homeOrder:['goals']}};
+      const r={...S,settings:{...S.settings,prefsAt:200,homeOrder:['routines'],theme:'dark',rest:99999,kpis:'x'}};
+      const c=combineData(l,r).settings,d=combineData(r,l).settings;
+      return c.homeOrder[0]==='routines'&&c.theme==='dark'&&c.rest!==99999&&c.prefsAt===200&&!Array.isArray(c.kpis)&&d.homeOrder[0]==='routines'}"""))
+    check('préférences : un appareil ancien (sans date) n’écrase rien', sy.evaluate("""()=>{
+      const l={...S,settings:{...S.settings,prefsAt:50,homeOrder:['goals']}},r={...S,settings:{...S.settings,homeOrder:['body']}};
+      return combineData(l,r).settings.homeOrder[0]==='goals'}"""))
+    check('préférences : un « tout remettre par défaut » récent se propage', sy.evaluate("""()=>{
+      const l={...S,settings:{...S.settings,prefsAt:100,homeOrder:['goals']}};const s2={...S.settings,prefsAt:300};delete s2.homeOrder;
+      return !('homeOrder' in combineData(l,{...S,settings:s2}).settings)}"""))
+    check('préférences : elles passent d’un appareil à l’autre par le cloud', sy.evaluate("""async()=>{
+      const avant=JSON.stringify(S);
+      S.settings.homeOrder=['goals'];touchPrefs();save();await fbPush();
+      S=JSON.parse(avant);S.settings.prefsAt=1;delete S.settings.homeOrder;knownHistory=historyIndex(S);knownRoutines=revisionIndex(S.routines);save(false);
+      await fbPush();return !!S.settings.homeOrder&&S.settings.homeOrder[0]==='goals'}"""))
+    check('collections : création, ajout, filtre du catalogue et puce', sy.evaluate("""()=>{
+      S.collections=[];const c=colNouvelle('Jambes','squat-barre-haute');ui.xMuscle='col~'+c.id;
+      const a=filterEx('',ui.xMuscle,'').map(x=>x.id);colBascule(c.id,'presse-a-cuisses');
+      const b=filterEx('',ui.xMuscle,'').length;colBascule(c.id,'presse-a-cuisses');
+      return a.join()==='squat-barre-haute'&&b===2&&filterEx('',ui.xMuscle,'').length===1&&chipsHTML('x-muscle',ui.xMuscle).includes('Jambes')}"""))
+    check('collections : la fenêtre de la fiche exercice s’ouvre avec une case par collection', sy.evaluate("""()=>{
+      colDlg('squat-barre-haute');const ok=!!document.querySelector('#dlg [data-f^="col-in:"]')&&!!document.querySelector('#col-n');closeDlg();return ok}"""))
+    check('collections : fusion de deux appareils, suppression sans résurrection', sy.evaluate("""()=>{
+      const a={id:'ca',name:'A',ids:['x'],updated:1},b={id:'cb',name:'B',ids:[],updated:1},a2={id:'ca',name:'A2',ids:['x','y'],updated:5};
+      const u=combineData({...S,collections:[a]},{...S,collections:[b,a2]}).collections;
+      const z=combineData({...S,collections:[],removedItems:['collections/cb']},{...S,collections:[b]}).collections;
+      const s1=JSON.stringify(combineData({...S,collections:[a]},{...S,collections:[b,a2]}).collections.sort((p,q)=>p.id<q.id?-1:1));
+      const s2=JSON.stringify(combineData({...S,collections:[b,a2]},{...S,collections:[a]}).collections.sort((p,q)=>p.id<q.id?-1:1));
+      return u.length===2&&u.find(c=>c.id==='ca').name==='A2'&&!z.some(c=>c.id==='cb')&&s1===s2}"""))
+    check('collections : sauvegarde abîmée refusée, ancienne sauvegarde sans collections acceptée', sy.evaluate("""()=>{
+      const base=JSON.parse(JSON.stringify(S));delete base.collections;let a=true,b=true;
+      try{checkedBackup(base)}catch(e){a=false}
+      const mal=JSON.parse(JSON.stringify(S));mal.collections=[{id:'z',name:'n',ids:'pas une liste'}];
+      try{checkedBackup(mal);b=false}catch(e){}
+      return a&&b}"""))
+    check('restauration : routine, collection et planning supprimés depuis reviennent cohérents', sy.evaluate("""()=>{
+      const sauve={...JSON.parse(JSON.stringify(S)),routines:[{id:'rr1',name:'RR',exercises:[]}],programs:[PG('pr1',{routineIds:['rr1']})],collections:[{id:'cc1',name:'C',ids:[],updated:1}],plan:{0:'rr1'},removedItems:[]};
+      const r=pgRestaurer(sauve,['routines/rr1','collections/cc1']);const nid=r.routines[0].id;
+      return nid!=='rr1'&&r.programs[0].routineIds[0]===nid&&r.plan['0']===nid&&r.collections[0].id!=='cc1'&&r.removedItems.includes('routines/rr1')}"""))
     check('fusion répétable : la refaire ne change rien', sy.evaluate("""()=>{
       const l={...S,programs:[PG('a'),PG('b',{done:{'1:0':1}})]},r={...S,programs:[PG('b',{updated:5000,moved:{'2:1':7}}),PG('c')]};
       const une=combineData(l,r);return pgCles(une)===pgCles(combineData(une,r))}"""))

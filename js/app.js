@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='7.4';
+const APP_VERSION='7.5';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -139,7 +139,7 @@ function exampleRoutines(){
   ];
 }
 const defaultSettings=()=>({deloadUntil:0,deloadLast:0,deloadSnooze:0,onboarded:0,profile:null,fbUid:'',fbEmail:'',fbName:'',lbFb:false,accent:'rouge',lastReport:'',lbGist:'',lbName:'',showRare:false,mediaOffline:0,theme:'auto',gistId:'',ghLogin:'',lastSync:0,rest:90,sound:true,weekGoal:0,suggest:true,repLo:8,repHi:12,savedAt:0,lastExport:0,backupSnooze:0,syncFail:0,syncErr:'',syncNag:0});
-const defaultState=()=>({v:1,settings:defaultSettings(),fav:[],friends:[],plan:{},vids:{},custom:[],routines:exampleRoutines(),history:[],active:null,body:[],goals:{},measures:[],programs:[]});
+const defaultState=()=>({v:1,settings:defaultSettings(),fav:[],friends:[],plan:{},vids:{},custom:[],routines:exampleRoutines(),history:[],active:null,body:[],goals:{},measures:[],programs:[],collections:[]});
 function load(){let r=null;try{r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(d&&Array.isArray(d.history))return{...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}}}}catch(e){}
   if(r)try{localStorage.setItem(KEY+'-illisible-'+Date.now(),r)}catch(e){}return null}
 let S=load()||defaultState();
@@ -315,9 +315,10 @@ function filterEx(q,muscle,equip){
   let L;
   if(muscle==='Récents')L=recentIds().map(ex).filter(x=>EXI[x.id]);
   else if(muscle==='Favoris')L=(S.fav||[]).map(ex).filter(x=>EXI[x.id]);
+  else if(typeof muscle==='string'&&muscle.startsWith('col~'))L=((colById(muscle.slice(4))||{}).ids||[]).map(ex).filter(x=>x&&EXI[x.id]);
   else{L=allEx();if(muscle&&muscle!=='Tous')L=L.filter(x=>x.muscle===muscle)}
   if(equip)L=L.filter(x=>x.equip===equip);
-  if(!S.settings.showRare&&muscle!=='Favoris'&&muscle!=='Récents'){const U=usesMap(),F=new Set(S.fav||[]);L=L.filter(x=>!x.rare||U[x.id]||F.has(x.id))}
+  if(!S.settings.showRare&&muscle!=='Favoris'&&muscle!=='Récents'&&!String(muscle).startsWith('col~')){const U=usesMap(),F=new Set(S.fav||[]);L=L.filter(x=>!x.rare||U[x.id]||F.has(x.id))}
   if(q&&q.trim()){let nq=norm(q.trim());const sub=[];for(const k of Object.keys(ALIAS).sort((x,y)=>y.length-x.length))if(nq.includes(k)){nq=nq.replace(k,'{'+sub.length+'}');sub.push(ALIAS[k])}nq=nq.replace(/\{(\d+)\}/g,(_,n)=>' '+sub[n]+' ');const toks=nq.split(/\s+/).filter(Boolean);const raw=norm(q.trim()).split(/\s+/).filter(Boolean);L=L.filter(x=>{const h=searchText(x);return toks.every(t=>h.includes(t))||raw.every(t=>h.includes(t))})}
   if(muscle!=='Récents'){const F=new Set(S.fav||[]);L.sort((a,b)=>(F.has(b.id)-F.has(a.id))||a.name.localeCompare(b.name,'fr'))}
   return L}
@@ -642,16 +643,16 @@ function histView(){
   ${html}</div>`}
 
 function equipSelect(f,val){return`<select class="sel" data-f="${f}" aria-label="Équipement"><option value="">Tout équipement</option>${EQUIP.map(e=>`<option ${e===val?'selected':''}>${e}</option>`).join('')}</select>`}
-function chipsHTML(act,val){return`<div class="chips">${['Tous','Récents','Favoris',...MUSCLES].map(m=>`<button class="chip ${m===val?'on':''}" data-act="${act}:${m}" aria-pressed="${m===val}">${m}</button>`).join('')}</div>`}
+function chipsHTML(act,val){return`<div class="chips">${['Tous','Récents','Favoris',...colList().map(c=>'col~'+c.id),...MUSCLES].map(m=>`<button class="chip ${m===val?'on':''}" data-act="${act}:${m}" aria-pressed="${m===val}">${m.startsWith('col~')?esc((colById(m.slice(4))||{}).name||''):m}</button>`).join('')}</div>`}
 function avHTML(X,cls){const inf=INFO[X.id];return`<span class="av ${cls||''}">${ABBR[X.muscle]||'•'}${(S.fav||[]).includes(X.id)?'<span class="star" aria-label="favori">★</span>':''}${AANIM(X.id)?`<img src="media/anim-t/${encodeURIComponent(X.id)}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:inf&&inf.img?`<img ${imgAttr(inf.img,0,true)} alt="" loading="lazy" decoding="async" onerror="this.remove()">`:inf&&inf.rp?`<img src="media/repdb/${inf.rp}-t.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:inf&&inf.oe?`<img src="media/oei/${inf.oe}-t.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}</span>`}
 function exItem(X,mode,selected,uses){const body=`${avHTML(X)}<span class="xt"><span class="t">${esc(X.name)}</span><span class="s">${esc(X.muscle)} · ${esc(X.equip)}${X.custom?' · perso':''}${uses?` · ${uses}×`:''}</span></span>`;
   if(mode!=='pick')return`<button class="xi" data-act="x-open:${X.id}">${body}${icon('chev-right')}</button>`;
   return`<div class="xi"><button class="xi-main" data-act="p-toggle:${X.id}">${body}<span class="tick ${selected?'on':''}">${selected?icon('check'):''}</span></button><button class="icon-btn" data-act="p-info:${X.id}" aria-label="Voir la fiche de ${esc(X.name)}">${icon('info')}</button></div>`}
 function exView(){return`<div class="wrap catalogue"><header class="vh"><div><p class="eyebrow">${allEx().length} exercices</p><h1>Exercices</h1></div><button class="btn btn-soft sm" data-act="x-create">${icon('plus')}Créer</button></header>
   <div class="catalogue-search"><label class="search">${icon('search')}<input id="catalogue-query" type="search" data-f="xq" value="${esc(ui.xq)}" placeholder="Rechercher un exercice" autocomplete="off" aria-label="Rechercher"></label><button class="btn btn-soft" data-act="x-reset">Réinitialiser</button></div>
-  ${chipsHTML('x-muscle',ui.xMuscle)}${equipSelect('xequip',ui.xEquip)}<select class="sel" data-f="xanimation" aria-label="Disponibilité d’une animation">${[['','Tous les médias'],['yes','Avec animation 3D'],['no','Sans animation 3D']].map(([value,label])=>`<option value="${value}" ${(ui.xAnimation||'')===value?'selected':''}>${label}</option>`).join('')}</select><div id="xlist">${xlistHTML()}</div></div>`}
+  ${chipsHTML('x-muscle',ui.xMuscle)}${String(ui.xMuscle).startsWith('col~')&&colById(ui.xMuscle.slice(4))?`<div class="sec-tools"><button class="btn-ghost" data-act="col-ren:${ui.xMuscle.slice(4)}">Renommer</button><button class="btn-ghost" data-act="col-del:${ui.xMuscle.slice(4)}">Supprimer la collection</button></div>`:''}${equipSelect('xequip',ui.xEquip)}<select class="sel" data-f="xanimation" aria-label="Disponibilité d’une animation">${[['','Tous les médias'],['yes','Avec animation 3D'],['no','Sans animation 3D']].map(([value,label])=>`<option value="${value}" ${(ui.xAnimation||'')===value?'selected':''}>${label}</option>`).join('')}</select><div id="xlist">${xlistHTML()}</div></div>`}
 function xlistHTML(){const L=filterEx(ui.xq,ui.xMuscle,ui.xEquip).filter(x=>!ui.xAnimation||AANIM(x.id)===(ui.xAnimation==='yes')),U=usesMap();
-  if(!L.length)return`<div class="empty"><b>Aucun résultat</b>${ui.xMuscle==='Favoris'?'Touche l\'étoile d\'un exercice pour le retrouver ici.':ui.xMuscle==='Récents'?'Les exercices que tu fais apparaîtront ici.':'Essaie un autre mot ou crée ton propre exercice.'}<div style="margin-top:12px"><button class="btn btn-soft sm" data-act="x-create">${icon('plus')}Créer « ${esc(ui.xq||'un exercice')} »</button></div></div>`;
+  if(!L.length)return`<div class="empty"><b>Aucun résultat</b>${ui.xMuscle==='Favoris'?'Touche l\'étoile d\'un exercice pour le retrouver ici.':String(ui.xMuscle).startsWith('col~')?'Ajoute des exercices depuis leur fiche, bouton « Collections ».':ui.xMuscle==='Récents'?'Les exercices que tu fais apparaîtront ici.':'Essaie un autre mot ou crée ton propre exercice.'}<div style="margin-top:12px"><button class="btn btn-soft sm" data-act="x-create">${icon('plus')}Créer « ${esc(ui.xq||'un exercice')} »</button></div></div>`;
   return`<div class="count-line" role="status">${L.length} exercice${L.length>1?'s':''}</div>`+L.map(X=>exItem(X,'browse',false,U[X.id])).join('')}
 function renderXList(){const l=$('#xlist');if(l)l.innerHTML=xlistHTML()}
 
@@ -982,6 +983,7 @@ function exDetailHTML(id){const X=ex(id),T=X.type,ses=sessionsFor(id),all=ses.fl
   <div class="sheet-body"><div class="wrapx dwrap">
     <h2 style="font-size:28px">${esc(X.name)}</h2>
     <div class="tags"><span class="tag">${esc(X.muscle)}</span><span class="tag">${esc(X.equip)}</span><span class="tag">${esc(TYPES[T].label)}</span>${X.custom?'<span class="tag">Perso</span>':''}</div>
+    <button class="btn btn-soft sm" data-act="col-open:${esc(id)}" style="margin:4px 0 8px">${icon('layers')}Collections${colList().filter(c=>c.ids.includes(id)).length?' ('+colList().filter(c=>c.ids.includes(id)).length+')':''}</button>
     ${mediaHTML(X)}${videoHTML(X)}${S.settings.suggest?nextTargetHTML(id):''}
     ${howHTML(X)}
     <section class="dsec">${S.goals[id]?goalBar(id)+goalEta(id,pts):''}<button class="btn ${S.goals[id]?'btn-soft':'btn-primary'} block" data-act="goal-set:${id}">${icon('target')}${S.goals[id]?'Modifier l\'objectif':'Fixer un objectif'}</button></section>
@@ -1096,6 +1098,9 @@ function mergeImport(d){
   const avantP=pgListe().length;
   S.programs=pgFusion(S.programs,d.programs);
   add.p=S.programs.length-avantP;
+  const avantC=colList().length;
+  S.collections=colFusion(S.collections,d.collections,new Set());
+  add.col=colList().length-avantC;
   [S.custom,add.c]=ajout(S.custom,d.custom,'id');
   [S.body,add.b]=ajout(S.body,d.body,'id');
   [S.measures,add.m]=ajout(S.measures,d.measures,'id');
@@ -1115,10 +1120,13 @@ function mergeImport(d){
 const ACTS={
   'anim-play'(){playExerciseAnimation()},
   'gym-manage'(){gymManage()},
+  'col-open'(id){colDlg(id)},
+  'col-ren'(cid){const c=colById(cid);if(!c)return;openDlg({title:'Renommer la collection',html:`<label class="fld"><span>Nom</span><input id="col-r" type="text" maxlength="40" value="${esc(c.name)}"></label>`,buttons:[{label:'Enregistrer',kind:'primary',fn:()=>{const n=String(($('#col-r')||{}).value||'').trim().slice(0,40);if(n){S.collections=colList().map(x=>x.id===cid?{...x,name:n,updated:Date.now()}:x);save();renderMain()}}},{label:'Annuler',kind:'soft'}]})},
+  'col-del'(cid){const c=colById(cid);if(!c)return;confirmDlg('Supprimer cette collection ?',`« ${c.name} » sera supprimée. Les exercices eux-mêmes ne changent pas.`,'Supprimer',()=>{colSupprimer(cid);renderMain()})},
   'home-edit'(){homeEdit()},
-  'home-mv'(k,d){const o=homeOrder(),i=o.indexOf(k),j=i+(+d);if(i<0||j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];S.settings.homeOrder=o;save();renderMain();homeEdit()},
-  'home-tg'(k){const h=new Set(S.settings.homeHide||[]);h.has(k)?h.delete(k):h.add(k);S.settings.homeHide=[...h];save();renderMain();homeEdit()},
-  'home-reset'(){delete S.settings.homeOrder;delete S.settings.homeHide;delete S.settings.kpis;save();renderMain()},
+  'home-mv'(k,d){const o=homeOrder(),i=o.indexOf(k),j=i+(+d);if(i<0||j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];S.settings.homeOrder=o;touchPrefs();save();renderMain();homeEdit()},
+  'home-tg'(k){const h=new Set(S.settings.homeHide||[]);h.has(k)?h.delete(k):h.add(k);S.settings.homeHide=[...h];touchPrefs();save();renderMain();homeEdit()},
+  'home-reset'(){delete S.settings.homeOrder;delete S.settings.homeHide;delete S.settings.kpis;touchPrefs();save();renderMain()},
   'gym-edit'(id){gymEdit(id)},
   'express-toggle'(){
     if(!S.active)return;
@@ -1312,11 +1320,12 @@ document.addEventListener('change',e=>{const el=e.target,f=el.dataset&&el.datase
   else if(f==='pequip'){ui.picker.equip=el.value;renderPicker(false)}
   else if(f==='xequip'){ui.xEquip=el.value;renderXList()}
   else if(f==='xanimation'){ui.xAnimation=el.value;renderXList()}
-  else if(f==='defrest'){S.settings.rest=+el.value;save()}
+  else if(f==='defrest'){S.settings.rest=+el.value;touchPrefs();save()}
   else if(f==='replo'){S.settings.repLo=+el.value;if(S.settings.repHi<=S.settings.repLo)S.settings.repHi=S.settings.repLo+2;save();renderMain()}
   else if(f==='rephi'){S.settings.repHi=+el.value;if(S.settings.repLo>=S.settings.repHi)S.settings.repLo=Math.max(1,S.settings.repHi-2);save();renderMain()}
-  else if(f==='theme'){S.settings.theme=el.value;save();applyTheme()}
-  else if(f.startsWith('kpi:')){const k=homeKpis();k[+f.slice(4)]=el.value;S.settings.kpis=k;save();renderMain()}
+  else if(f==='theme'){S.settings.theme=el.value;touchPrefs();save();applyTheme()}
+  else if(f.startsWith('col-in:')){const[,cid,eid]=f.split(':');colBascule(cid,eid);renderXList()}
+  else if(f.startsWith('kpi:')){const k=homeKpis();k[+f.slice(4)]=el.value;S.settings.kpis=k;touchPrefs();save();renderMain()}
   else if(f==='tb-de'||f==='tb-a'){const E=tbEtat();E.perso[f==='tb-de'?'de':'a']=el.value;renderDetail()}
   else if(f&&f.startsWith('pg-done:')){const[,id,sem,j]=f.split(':');pgCocher(id,sem+':'+j,el.checked);renderDetail();renderMain()}
   else if(f&&f.startsWith('pg-kind:')){const p=pgListe().find(x=>x.id===f.slice(8));if(p){p.prog=Object.assign({},p.prog,{kind:el.value});save();renderDetail();renderMain()}}
@@ -2054,6 +2063,7 @@ function checkedBackup(d){
     ['deletedWorkouts','fav','removedItems'].some(k=>d[k]!=null&&(!Array.isArray(d[k])||!d[k].every(safeId)))||
     (d.badges!=null&&!Array.isArray(d.badges))||
     (d.programs!=null&&!pgValide(d.programs))||
+    (d.collections!=null&&!colValide(d.collections))||
     (d.active!=null&&(!record(d.active)||!Array.isArray(d.active.exercises)||!d.active.exercises.every(e=>record(e)&&safeId(e.exId)&&Array.isArray(e.sets)&&e.sets.every(record))))||
     ['settings','plan','goals','vids'].some(k=>d[k]!=null&&!record(d[k])))throw new Error('Sauvegarde incomplète ou illisible.');
   return d
@@ -2085,6 +2095,53 @@ async function readSnapshot(tx,path,meta){
   if(sessions!=null&&sessions!==d.history.length)throw new Error('Historique incomplet.');
   return d
 }
+/* Collections d'exercices : listes nommées, fusionnées par identifiant (la plus récente l'emporte),
+   avec trace de suppression « collections/<id> » comme pour les programmes et les routines. */
+const colList=()=>Array.isArray(S.collections)?S.collections.filter(c=>c&&typeof c.id==='string'&&Array.isArray(c.ids)):[];
+const colById=id=>colList().find(c=>c.id===id);
+function colValide(a){return Array.isArray(a)&&a.length<=200&&a.every(c=>c&&typeof c==='object'&&safeId(c.id)&&typeof c.name==='string'&&c.name.length<=60&&Array.isArray(c.ids)&&c.ids.length<=2000&&c.ids.every(safeId))&&new Set(a.map(c=>c.id)).size===a.length}
+function colFusion(l,r,supprimes){
+  const m=new Map();
+  for(const c of [...(Array.isArray(l)?l:[]),...(Array.isArray(r)?r:[])]){
+    if(!c||typeof c.id!=='string'||supprimes.has(c.id))continue;
+    const p=m.get(c.id);
+    if(!p){m.set(c.id,c);continue}
+    const a=+p.updated||0,b=+c.updated||0;
+    if(b>a||(b===a&&JSON.stringify(c)>JSON.stringify(p)))m.set(c.id,c)}
+  return[...m.values()]}
+function colSave(){S.collections=colList();save()}
+function colNouvelle(nom,exId){
+  nom=String(nom||'').trim().slice(0,40);if(!nom)return null;
+  const c={id:uid(),name:nom,ids:exId?[exId]:[],updated:Date.now()};S.collections=[...colList(),c];save();return c}
+function colBascule(cid,exId){
+  const c=colById(cid);if(!c)return;const has=c.ids.includes(exId);
+  S.collections=colList().map(x=>x.id===cid?{...x,ids:has?x.ids.filter(i=>i!==exId):[...x.ids,exId],updated:Date.now()}:x);save()}
+function colSupprimer(cid){
+  S.removedItems=[...(S.removedItems||[]),'collections/'+cid];S.collections=colList().filter(c=>c.id!==cid);
+  if(ui.xMuscle==='col~'+cid)ui.xMuscle='Tous';save()}
+function colDlg(exId){
+  const L=colList();
+  openDlg({title:'Collections',html:(L.length?L.map(c=>`<label class="ck"><input type="checkbox" data-f="col-in:${c.id}:${esc(exId)}" ${c.ids.includes(exId)?'checked':''}><span>${esc(c.name)}</span></label>`).join(''):'<p class="dtext">Tu n\'as pas encore de collection. Crées-en une pour regrouper tes exercices.</p>')+
+    `<label class="fld"><span>Nouvelle collection</span><input id="col-n" type="text" maxlength="40" placeholder="ex. Jour jambes"></label>`,
+    buttons:[{label:'Créer et ajouter',kind:'primary',fn:()=>{const c=colNouvelle(($('#col-n')||{}).value,exId);if(c)flash('Ajouté à « '+c.name+' »');renderXList()}},{label:'Terminer',kind:'soft',fn:()=>{renderXList()}}]})}
+/* Préférences d'affichage synchronisées : la plus récemment modifiée l'emporte (prefsAt), valeur par valeur
+   validée. Le reste des réglages reste propre à chaque appareil. */
+const PREF_KEYS=['homeOrder','homeHide','kpis','theme','rest'];
+function prefOK(k,v){
+  if(k==='homeOrder'||k==='homeHide'||k==='kpis')return Array.isArray(v)&&v.length<=20&&v.every(x=>typeof x==='string'&&x.length<=20);
+  if(k==='theme')return v==='auto'||v==='light'||v==='dark';
+  if(k==='rest')return Number.isFinite(+v)&&+v>=0&&+v<=1800;
+  return false}
+function touchPrefs(){S.settings.prefsAt=Date.now()}
+function mergePrefs(ls,rs){
+  ls=ls||{};rs=rs||{};if(!((+rs.prefsAt||0)>(+ls.prefsAt||0)))return ls;
+  const out={...ls,prefsAt:+rs.prefsAt};
+  for(const k of PREF_KEYS){if(k in rs&&prefOK(k,rs[k]))out[k]=rs[k];else if(!(k in rs))delete out[k]}
+  return out}
+function adoptPrefs(src){
+  const m=mergePrefs(S.settings,src);if(m===S.settings)return false;
+  for(const k of PREF_KEYS){if(k in m)S.settings[k]=m[k];else delete S.settings[k]}
+  S.settings.prefsAt=m.prefsAt;applyTheme();return true}
 function combineData(local,remote){
   const combined={...local,...mergeSessions(local,remote)};
   const deleted=new Set([...(local.removedItems||[]),...(remote.removedItems||[])]);
@@ -2099,6 +2156,8 @@ function combineData(local,remote){
   for(const k of ['custom','body','measures'])combined[k]=combined[k].filter(x=>!deleted.has(k+'/'+x.id));
   combined.badges=[...new Set([...(local.badges||[]),...(remote.badges||[])])];
   combined.programs=pgFusion(local.programs,remote.programs,pgSupprimes(deleted));
+  combined.collections=colFusion(local.collections,remote.collections,new Set([...deleted].filter(k=>k.startsWith('collections/')).map(k=>k.slice(12))));
+  combined.settings=mergePrefs(local.settings,remote.settings);
   return combined
 }
 // L'authentification SDK ne vaut pas accord pour envoyer le carnet de ce téléphone.
@@ -2172,11 +2231,12 @@ async function fbPush(manual){
     if(before!==JSON.stringify(S)){fbPending=true;return false}
     const changed=JSON.stringify(result.data)!==before;
     if(changed){
-      const {history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures,programs}=result.data;
+      const {history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures,programs,collections}=result.data;
       const actifAvant=(pgActif()||{}).id;
-      Object.assign(S,{history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures,programs});
+      Object.assign(S,{history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures,programs,collections});
       // un autre appareil a change de programme actif : le planning suit, comme a l'activation
       if(((pgActif()||{}).id)!==actifAvant)pgAppliquerPlan(pgActif());
+      adoptPrefs(result.data.settings);
       rememberVersions()
     }
     delete S.restoreRequests;
@@ -3205,8 +3265,16 @@ function pgSupprimer(id) {
    de suppression deja connues au lieu de les remplacer par celles, plus anciennes, de la sauvegarde. */
 function pgRestaurer(d, actuelles) {
   const trace = new Set([...(actuelles || []), ...(d.removedItems || [])]);
-  const programs = (d.programs || []).map(p => trace.has('programs/' + p.id) ? {...p, id: uid(), updated: Date.now()} : p);
-  return {programs, removedItems: [...trace]};
+  const neuf = new Map();   // routines supprimees depuis la sauvegarde : nouvel identifiant, references mises a jour
+  const routines = (d.routines || []).map(r => trace.has('routines/' + r.id) ? (neuf.set(r.id, uid()), {...r, id: neuf.get(r.id)}) : r);
+  const suit = i => neuf.get(i) || i;
+  const plan = Object.fromEntries(Object.entries(d.plan || {}).map(([k, v]) => [k, suit(v)]));
+  const programs = (d.programs || []).map(p => {
+    const q = trace.has('programs/' + p.id) ? {...p, id: uid(), updated: Date.now()} : p;
+    return neuf.size ? {...q, routineIds: (q.routineIds || []).map(suit)} : q;
+  });
+  const collections = (d.collections || []).map(c => trace.has('collections/' + c.id) ? {...c, id: uid(), updated: Date.now()} : c);
+  return {programs, routines, plan, collections, removedItems: [...trace]};
 }
 
 /* Reporter une seance manquee : on deplace la date, on ne supprime jamais la seance. */
@@ -3393,7 +3461,7 @@ async function applyCloud(d,googleOwner=null){
     if(S.routines.every(r=>/· exemple$/.test(r.name))&&d.routines.length)merged.routines=merged.routines.filter(r=>!S.routines.includes(r));
     if(!S.friends.length)merged.friends=d.friends||[]
   }
-  S={...defaultState(),...d,...merged,settings:fresh?localSettings(d):S.settings,active:S.active};
+  S={...defaultState(),...d,...merged,settings:fresh?localSettings(d):merged.settings,active:S.active};
   rememberVersions();rebuildIndex();save();applyTheme();renderAll();flash('Données récupérées');
   return true
 }
