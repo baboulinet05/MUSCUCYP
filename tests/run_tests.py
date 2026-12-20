@@ -4,7 +4,8 @@
 Lancement : python3 tests/run_tests.py   (il faut : pip install playwright && python -m playwright install chromium)
 Ils tournent aussi tout seuls sur GitHub à chaque modification (.github/workflows/tests.yml).
 Le site est servi en local ; Google/Firebase est simulé (aucun appel réseau réel)."""
-import json, datetime, os, socket, subprocess, sys, time, pathlib
+import json, datetime, os, socket, subprocess, sys, tempfile, time, pathlib
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -18,7 +19,10 @@ def free_port():
     s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
 
 PORT = free_port(); URL = f'http://127.0.0.1:{PORT}/'
-SRV = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '-b', '127.0.0.1', '-d', str(ROOT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+# Témoin : tant que ce fichier existe, le serveur traîne sur la page d'accueil.
+# Il sert à vérifier que l'appli s'ouvre quand même, depuis le cache.
+LENT = str(Path(tempfile.gettempdir()) / f'fonte-lent-{PORT}')
+SRV = subprocess.Popen([sys.executable, str(Path(__file__).parent / 'serveur.py'), str(ROOT), str(PORT), LENT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1.0)
 
 # ---------- Firebase simulé ----------
@@ -142,9 +146,20 @@ with sync_playwright() as p:
     off.evaluate("navigator.serviceWorker.ready")
     off.wait_for_function("navigator.serviceWorker.controller")
     off.evaluate("fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}}).then(r=>r.arrayBuffer())")
+    # Le SDK Google en script classique n'était pas pré-caché alors que c'est
+    # celui que l'appli installée charge en premier : hors ligne, la connexion
+    # et la synchro repartaient de zéro. Il doit être lisible après un usage.
+    off.evaluate("fetch('lib/firebase/firebase-classique.js').then(r=>r.text())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.0.1' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.1' && EN && BUILTIN.length===2016"))
+    check('SDK Google disponible hors ligne après un premier usage',off.evaluate("""async()=>{
+      const r=await fetch('lib/firebase/firebase-classique.js');
+      return r.ok && (await r.text()).includes('FBSDK')
+    }"""))
+    check('la traduction anglaise survit hors ligne sans être pré-cachée',off.evaluate("""async()=>{
+      const r=await fetch('js/i18n-en.js?v='+APP_VERSION); return r.ok
+    }"""))
     check('lecture partielle hors ligne d’une vidéo mise en cache',off.evaluate("""async()=>{
       const r=await fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}});
       return r.status===206&&(await r.arrayBuffer()).byteLength===32
@@ -154,6 +169,29 @@ with sync_playwright() as p:
     off.wait_for_function("document.querySelector('video')?.controls")
     check('le lecteur lance la vidéo en mode hors ligne',off.evaluate("!document.querySelector('video').paused"))
     offline.close()
+
+    print("Réseau joignable mais très lent")
+    # Pire cas qu'une coupure franche : le réseau répond « peut-être ». Sans
+    # délai de secours, l'appli restait sur un écran blanc au lieu de se servir
+    # du cache qu'elle avait déjà.
+    lentctx = b.new_context(locale='fr-FR', service_workers='allow')
+    lentctx.add_init_script("if (!localStorage.getItem('carnet-fonte-v1')) localStorage.setItem('carnet-fonte-v1', JSON.stringify({history:[],settings:{onboarded:1}}))")
+    lp = lentctx.new_page()
+    lp.goto(URL)
+    lp.evaluate("navigator.serviceWorker.ready")
+    lp.wait_for_function("navigator.serviceWorker.controller")
+    open(LENT, 'w').close()
+    depart = time.time()
+    try:
+        lp.reload(timeout=15000)
+        ouverte = lp.evaluate("typeof APP_VERSION!=='undefined'")
+    except Exception:
+        ouverte = False
+    duree = time.time() - depart
+    os.remove(LENT)
+    check("l'appli s'ouvre malgré un réseau qui ne répond pas", ouverte, f'{duree:.1f} s')
+    check("elle n'attend pas le réseau plus de 8 s", duree < 8, f'{duree:.1f} s')
+    lentctx.close()
 
     print("SDK Google hébergé avec l'appli")
     # une appli installée n'arrive pas toujours à charger un module servi par un autre
@@ -727,6 +765,34 @@ with sync_playwright() as p:
     check('la prochaine seance du programme pilote accueil', pg.evaluate("(()=>{const n=homeNext();const p=pgActif();return !!n && p.routineIds.includes(n.routine.id)})()"))
     check("l'avancement apparait sur accueil", pg.evaluate("!!document.querySelector('.pg-bar')"))
     pg.context.close()
+
+    print("Ouverture d'une sauvegarde d'ancienne version")
+    # Une sauvegarde écrite avant la 6.5 : pas de « programs », pas de
+    # « savedAt », pas de réglages récents. L'appli doit l'ouvrir sans rien
+    # perdre et sans réclamer le questionnaire d'accueil.
+    ANCIEN = {
+        "v": 1,
+        "settings": {"onboarded": 1, "unit": "kg"},
+        "custom": [{"id": "mon-exo", "name": "Mon exercice", "muscle": "Pectoraux", "equip": "Barre", "type": "w"}],
+        "routines": [{"id": "r-vieux", "name": "Ancienne routine",
+                      "exercises": [{"uid": "u1", "exId": "developpe-couche-barre", "sets": [{"t": "n", "a": 60, "b": 8}]}]}],
+        "history": [{"id": "w-vieux", "name": "Vieille séance",
+                     "start": int(NOW - 10 * D), "end": int(NOW - 10 * D + 3600000),
+                     "exercises": [{"exId": "squat-barre-haute", "sets": [{"t": "n", "a": 80, "b": 5}]}]}],
+        "active": None, "fav": ["souleve-de-terre"]
+    }
+    vieux = page(ANCIEN)
+    check('ancienne sauvegarde ouverte sans questionnaire', vieux.evaluate("!document.querySelector('.onb')"))
+    check('historique conservé', vieux.evaluate("S.history.length===1 && S.history[0].id==='w-vieux'"))
+    check('routine conservée', vieux.evaluate("S.routines.length===1 && S.routines[0].name==='Ancienne routine'"))
+    check('exercice perso conservé et indexé', vieux.evaluate("!!EXI['mon-exo'] && EXI['mon-exo'].custom===true"))
+    check('favori conservé', vieux.evaluate("(S.fav||[]).includes('souleve-de-terre')"))
+    check('les champs absents sont créés sans écraser', vieux.evaluate("Array.isArray(S.programs) && S.programs.length===0"))
+    check('le tableau de bord lit une ancienne sauvegarde',
+          vieux.evaluate("(()=>{const b=tbBornes('annee',null);return tbSeances(b.de,b.a).length===1})()"))
+    vieux.evaluate("save()")
+    check('réécriture sans perte', vieux.evaluate("JSON.parse(localStorage.getItem('carnet-fonte-v1')).history.length===1"))
+    vieux.context.close()
 
     print("Tableau de bord de progression")
     tb = page(OLD_SAVE)

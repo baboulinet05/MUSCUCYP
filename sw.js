@@ -1,9 +1,24 @@
 // Carnet de fonte : cache hors ligne
-const CACHE='fonte-7.0.1';
+const CACHE='fonte-7.1';
 const MEDIA_CACHE='fonte-media'; // photos et animations : gardées d'une version à l'autre
-const CORE=['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./lib/qrcode.js','./lib/firebase/firebase-app.js','./lib/firebase/firebase-auth.js','./lib/firebase/firebase-firestore.js','./media/logo.svg','./css/app.css?v=7.0.1','./js/data.js?v=7.0.1','./js/app.js?v=7.0.1'];
-CORE.push('./js/i18n-en.js?v=7.0.1','./media/fonts/figtree.woff',
+// CORE = ce dont l'appli a besoin pour s'ouvrir, et rien d'autre.
+// Le SDK Firebase et la traduction anglaise en sont volontairement absents :
+// ils ne servent qu'à une partie des utilisateurs, et le gestionnaire « fetch »
+// plus bas les met en cache dès le premier usage réel. Les pré-charger coûtait
+// 1,7 Mo (SDK) + 1,2 Mo (anglais) à l'installation, pour des fichiers que la
+// plupart des installations n'ouvrent jamais.
+const CORE=['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./lib/qrcode.js','./media/logo.svg','./css/app.css?v=7.1','./js/data.js?v=7.1','./js/app.js?v=7.1'];
+CORE.push('./media/fonts/figtree.woff',
   ...['Medium','SemiBold','Bold','ExtraBold'].map(weight=>'./media/fonts/barlow-condensed-'+weight+'.woff'));
+// Un réseau joignable mais très lent bloquait l'ouverture : la page attendait
+// la réponse indéfiniment au lieu de se servir du cache. On laisse sa chance au
+// réseau, puis on bascule sur la version en cache.
+const NAV_DELAI=3000;
+function navResponse(req){
+  const reseau=fetch(req).then(r=>{const cp=r.clone();caches.open(CACHE).then(c=>c.put('./index.html',cp));return r});
+  const secours=caches.match('./index.html');
+  return Promise.race([reseau,new Promise(r=>setTimeout(r,NAV_DELAI)).then(()=>secours.then(c=>c||reseau))])
+    .catch(()=>secours.then(c=>c||Response.error()))}
 
 async function mediaResponse(request){
   const cache=await caches.open(MEDIA_CACHE);
@@ -41,6 +56,6 @@ self.addEventListener('install',e=>{e.waitUntil(
 self.addEventListener('activate',e=>{
   e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE&&x!==MEDIA_CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const req=e.request;if(req.method!=='GET')return;if(!req.url.startsWith(self.location.origin))return;
-  if(req.mode==='navigate'){e.respondWith(fetch(req).then(r=>{const cp=r.clone();caches.open(CACHE).then(c=>c.put('./index.html',cp));return r}).catch(()=>caches.match('./index.html')));return}
+  if(req.mode==='navigate'){e.respondWith(navResponse(req));return}
   if(new URL(req.url).pathname.includes('/media/')){e.respondWith(mediaResponse(req));return}
   e.respondWith(caches.match(req).then(hit=>hit||fetch(req).then(r=>{if(r.ok){const cp=r.clone();caches.open(CACHE).then(c=>c.put(req,cp).catch(()=>{}));}return r})))});
