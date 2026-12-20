@@ -13,6 +13,11 @@ name: iPhone (.ipa non signé)
 # Sans ce secret l'appli compile mais plante au démarrage : Firebase l'exige.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Créer la release GitHub avec cet IPA'
+        type: boolean
+        default: false
   push:
     branches: [main, 'dev/**']
     paths: ['index.html', 'css/**', 'js/**', 'media/**', 'lib/**', 'mobile/**', '.github/workflows/ios.yml']
@@ -162,7 +167,7 @@ jobs:
       # sur le telephone avant de pouvoir le donner a AltStore. Publie en release, le
       # .ipa se telecharge tel quel, en une seule touche depuis Safari.
       - name: Publier le .ipa en telechargement direct
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
