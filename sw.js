@@ -1,5 +1,5 @@
 // Carnet de fonte : cache hors ligne
-const CACHE='fonte-7.5';
+const CACHE='fonte-7.5.2';
 const MEDIA_CACHE='fonte-media'; // photos et animations : gardées d'une version à l'autre
 // CORE = ce dont l'appli a besoin pour s'ouvrir, et rien d'autre.
 // Le SDK Firebase et la traduction anglaise en sont volontairement absents :
@@ -7,7 +7,7 @@ const MEDIA_CACHE='fonte-media'; // photos et animations : gardées d'une versio
 // plus bas les met en cache dès le premier usage réel. Les pré-charger coûtait
 // 1,7 Mo (SDK) + 1,2 Mo (anglais) à l'installation, pour des fichiers que la
 // plupart des installations n'ouvrent jamais.
-const CORE=['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./lib/qrcode.js','./media/logo.svg','./css/app.css?v=7.5','./js/data.js?v=7.5','./js/app.js?v=7.5'];
+const CORE=['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./lib/qrcode.js','./media/logo.svg','./css/app.css?v=7.5.2','./js/data.js?v=7.5.2','./js/app.js?v=7.5.2'];
 CORE.push('./media/fonts/figtree.woff',
   ...['Medium','SemiBold','Bold','ExtraBold'].map(weight=>'./media/fonts/barlow-condensed-'+weight+'.woff'));
 // Un réseau joignable mais très lent bloquait l'ouverture : la page attendait
@@ -53,8 +53,19 @@ async function mediaResponse(request){
 // on les ajoute un par un, et un absent ne condamne plus les autres.
 self.addEventListener('install',e=>{e.waitUntil(
   caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting()))});
+// Les illustrations (media/repdb) ont été refaites en 7.5.2 : le cache média garde les
+// fichiers d'une version à l'autre, donc les anciens (fond bleu clair, contours pointillés)
+// resteraient affichés. On les purge une seule fois par révision ; les vidéos et photos restent.
+const REPDB_REV='3';
+async function purgeRepdb(){
+  const c=await caches.open(MEDIA_CACHE),marque=new Request('./repdb-rev-'+REPDB_REV);
+  if(await c.match(marque))return;
+  for(const r of await c.keys()){if(r.url.includes('/media/repdb/'))await c.delete(r)}
+  for(const r of await c.keys()){if(r.url.includes('/repdb-rev-'))await c.delete(r)}
+  await c.put(marque,new Response('ok'))
+}
 self.addEventListener('activate',e=>{
-  e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE&&x!==MEDIA_CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
+  e.waitUntil(Promise.all([purgeRepdb().catch(()=>{}),caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE&&x!==MEDIA_CACHE).map(x=>caches.delete(x))))]).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const req=e.request;if(req.method!=='GET')return;if(!req.url.startsWith(self.location.origin))return;
   if(req.mode==='navigate'){e.respondWith(navResponse(req));return}
   if(new URL(req.url).pathname.includes('/media/')){e.respondWith(mediaResponse(req));return}

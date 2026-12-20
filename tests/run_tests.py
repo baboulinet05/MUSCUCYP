@@ -152,7 +152,7 @@ with sync_playwright() as p:
     off.evaluate("fetch('lib/firebase/firebase-classique.js').then(r=>r.text())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.5' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.5.2' && EN && BUILTIN.length===2016"))
     check('SDK Google disponible hors ligne après un premier usage',off.evaluate("""async()=>{
       const r=await fetch('lib/firebase/firebase-classique.js');
       return r.ok && (await r.text()).includes('FBSDK')
@@ -1165,8 +1165,29 @@ with sync_playwright() as p:
       S.active=null;history.replaceState(null,'','?start=vide');startShortcut();const a=!!S.active&&!location.search;
       const id=S.active.id||S.active.start;history.replaceState(null,'','?start=vide');startShortcut();
       return a&&(S.active.id||S.active.start)===id}"""))
+    check('fiche exercice : rien ne dépasse de l’écran, même avec une image large et un texte agrandi', pe.evaluate("""()=>{
+      document.documentElement.style.fontSize='125%';const W=document.documentElement.clientWidth;let ok=true;
+      for(const X of allEx().filter(x=>/abduction|curl|pompes/i.test(x.name)).slice(0,25)){
+        ui.detail=[{kind:'ex',id:X.id}];renderDetail();const b=document.querySelector('.sheet-body');
+        if(!b||b.scrollWidth>W+1||[...b.querySelectorAll('.exercise-media,.exercise-stage,.exercise-caption,.btn')].some(e=>e.getBoundingClientRect().right>W+1))ok=false}
+      document.documentElement.style.fontSize='';ui.detail=[];renderDetail();return ok}"""))
     check('le manifeste déclare les raccourcis', pe.evaluate("""async()=>{const m=await (await fetch('manifest.webmanifest')).json();
       return (m.shortcuts||[]).length===2&&m.shortcuts.every(s=>s.url.includes('?start='))}"""))
+    check('mise à jour : les anciennes illustrations du cache sont purgées une fois, les vidéos restent', pe.evaluate("""async()=>{
+      const src=await (await fetch('sw.js')).text();
+      const a=src.indexOf('const REPDB_REV'),z=src.indexOf("self.addEventListener('activate'");
+      const MEDIA_CACHE='test-media-'+Date.now();
+      const purge=new Function('caches','MEDIA_CACHE',src.slice(a,z)+';return purgeRepdb')(caches,MEDIA_CACHE);
+      const c=await caches.open(MEDIA_CACHE);
+      await c.put(location.origin+'/media/repdb/x-t.webp',new Response('old'));
+      await c.put(location.origin+'/media/anim/y.mp4',new Response('video'));
+      await purge();
+      const apres=[!!await c.match(location.origin+'/media/repdb/x-t.webp'),!!await c.match(location.origin+'/media/anim/y.mp4')];
+      await c.put(location.origin+'/media/repdb/new-t.webp',new Response('new'));
+      await purge();
+      const deux=!!await c.match(location.origin+'/media/repdb/new-t.webp');
+      await caches.delete(MEDIA_CACHE);
+      return apres[0]===false&&apres[1]===true&&deux===true}"""))
     pe.close()
     b.close()
 
