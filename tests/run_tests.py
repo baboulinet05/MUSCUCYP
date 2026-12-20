@@ -152,7 +152,7 @@ with sync_playwright() as p:
     off.evaluate("fetch('lib/firebase/firebase-classique.js').then(r=>r.text())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.1' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.1.1' && EN && BUILTIN.length===2016"))
     check('SDK Google disponible hors ligne après un premier usage',off.evaluate("""async()=>{
       const r=await fetch('lib/firebase/firebase-classique.js');
       return r.ok && (await r.text()).includes('FBSDK')
