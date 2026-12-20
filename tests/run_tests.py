@@ -1173,6 +1173,21 @@ with sync_playwright() as p:
       document.documentElement.style.fontSize='';ui.detail=[];renderDetail();return ok}"""))
     check('le manifeste déclare les raccourcis', pe.evaluate("""async()=>{const m=await (await fetch('manifest.webmanifest')).json();
       return (m.shortcuts||[]).length===2&&m.shortcuts.every(s=>s.url.includes('?start='))}"""))
+    check('mise à jour : les anciennes illustrations du cache sont purgées une fois, les vidéos restent', pe.evaluate("""async()=>{
+      const src=await (await fetch('sw.js')).text();
+      const a=src.indexOf('const REPDB_REV'),z=src.indexOf("self.addEventListener('activate'");
+      const MEDIA_CACHE='test-media-'+Date.now();
+      const purge=new Function('caches','MEDIA_CACHE',src.slice(a,z)+';return purgeRepdb')(caches,MEDIA_CACHE);
+      const c=await caches.open(MEDIA_CACHE);
+      await c.put(location.origin+'/media/repdb/x-t.webp',new Response('old'));
+      await c.put(location.origin+'/media/anim/y.mp4',new Response('video'));
+      await purge();
+      const apres=[!!await c.match(location.origin+'/media/repdb/x-t.webp'),!!await c.match(location.origin+'/media/anim/y.mp4')];
+      await c.put(location.origin+'/media/repdb/new-t.webp',new Response('new'));
+      await purge();
+      const deux=!!await c.match(location.origin+'/media/repdb/new-t.webp');
+      await caches.delete(MEDIA_CACHE);
+      return apres[0]===false&&apres[1]===true&&deux===true}"""))
     pe.close()
     b.close()
 

@@ -53,8 +53,19 @@ async function mediaResponse(request){
 // on les ajoute un par un, et un absent ne condamne plus les autres.
 self.addEventListener('install',e=>{e.waitUntil(
   caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting()))});
+// Les illustrations (media/repdb) ont été refaites en 7.5.2 : le cache média garde les
+// fichiers d'une version à l'autre, donc les anciens (fond bleu clair, contours pointillés)
+// resteraient affichés. On les purge une seule fois par révision ; les vidéos et photos restent.
+const REPDB_REV='3';
+async function purgeRepdb(){
+  const c=await caches.open(MEDIA_CACHE),marque=new Request('./repdb-rev-'+REPDB_REV);
+  if(await c.match(marque))return;
+  for(const r of await c.keys()){if(r.url.includes('/media/repdb/'))await c.delete(r)}
+  for(const r of await c.keys()){if(r.url.includes('/repdb-rev-'))await c.delete(r)}
+  await c.put(marque,new Response('ok'))
+}
 self.addEventListener('activate',e=>{
-  e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE&&x!==MEDIA_CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
+  e.waitUntil(Promise.all([purgeRepdb().catch(()=>{}),caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE&&x!==MEDIA_CACHE).map(x=>caches.delete(x))))]).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const req=e.request;if(req.method!=='GET')return;if(!req.url.startsWith(self.location.origin))return;
   if(req.mode==='navigate'){e.respondWith(navResponse(req));return}
   if(new URL(req.url).pathname.includes('/media/')){e.respondWith(mediaResponse(req));return}
