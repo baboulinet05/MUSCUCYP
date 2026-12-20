@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='6.7';
+const APP_VERSION='6.8';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -625,8 +625,8 @@ function exItem(X,mode,selected,uses){const body=`${avHTML(X)}<span class="xt"><
   return`<div class="xi"><button class="xi-main" data-act="p-toggle:${X.id}">${body}<span class="tick ${selected?'on':''}">${selected?icon('check'):''}</span></button><button class="icon-btn" data-act="p-info:${X.id}" aria-label="Voir la fiche de ${esc(X.name)}">${icon('info')}</button></div>`}
 function exView(){return`<div class="wrap catalogue"><header class="vh"><div><p class="eyebrow">${allEx().length} exercices</p><h1>Exercices</h1></div><button class="btn btn-soft sm" data-act="x-create">${icon('plus')}Créer</button></header>
   <div class="catalogue-search"><label class="search">${icon('search')}<input id="catalogue-query" type="search" data-f="xq" value="${esc(ui.xq)}" placeholder="Rechercher un exercice" autocomplete="off" aria-label="Rechercher"></label><button class="btn btn-soft" data-act="x-reset">Réinitialiser</button></div>
-  ${chipsHTML('x-muscle',ui.xMuscle)}${equipSelect('xequip',ui.xEquip)}<div id="xlist">${xlistHTML()}</div></div>`}
-function xlistHTML(){const L=filterEx(ui.xq,ui.xMuscle,ui.xEquip),U=usesMap();
+  ${chipsHTML('x-muscle',ui.xMuscle)}${equipSelect('xequip',ui.xEquip)}<select class="sel" data-f="xanimation" aria-label="Disponibilité d’une animation">${[['','Tous les médias'],['yes','Avec animation 3D'],['no','Sans animation 3D']].map(([value,label])=>`<option value="${value}" ${(ui.xAnimation||'')===value?'selected':''}>${label}</option>`).join('')}</select><div id="xlist">${xlistHTML()}</div></div>`}
+function xlistHTML(){const L=filterEx(ui.xq,ui.xMuscle,ui.xEquip).filter(x=>!ui.xAnimation||AANIM(x.id)===(ui.xAnimation==='yes')),U=usesMap();
   if(!L.length)return`<div class="empty"><b>Aucun résultat</b>${ui.xMuscle==='Favoris'?'Touche l\'étoile d\'un exercice pour le retrouver ici.':ui.xMuscle==='Récents'?'Les exercices que tu fais apparaîtront ici.':'Essaie un autre mot ou crée ton propre exercice.'}<div style="margin-top:12px"><button class="btn btn-soft sm" data-act="x-create">${icon('plus')}Créer « ${esc(ui.xq||'un exercice')} »</button></div></div>`;
   return`<div class="count-line" role="status">${L.length} exercice${L.length>1?'s':''}</div>`+L.map(X=>exItem(X,'browse',false,U[X.id])).join('')}
 function renderXList(){const l=$('#xlist');if(l)l.innerHTML=xlistHTML()}
@@ -888,30 +888,59 @@ function chartSVG(pts,unit){
   ${pts.map((p,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${i===pts.length-1?4.5:3}" class="pt ${i===pts.length-1?'end':''}"/>`).join('')}
   <text x="${L}" y="${H-6}" class="tx">${d(pts[0].t)}</text><text x="${W-R}" y="${H-6}" text-anchor="end" class="tx">${d(pts[pts.length-1].t)}</text></svg>`}
 const AANIM=id=>{try{return typeof ANIM!=='undefined'&&ANIM.has(id)}catch(e){return false}};
-function mediaHTML(X,allowAnimation=true){const inf=INFO[X.id]||{};
-  /* Une animation vaut mieux que deux poses fixes : quand elle existe, elle passe devant.
-     muted + playsinline sont obligatoires pour que la lecture automatique parte sur iPhone. */
-  if(allowAnimation&&AANIM(X.id))return`<figure class="media-wrap"><div class="media anim" id="media">
-    <video class="f0" src="media/anim/${encodeURIComponent(X.id)}.mp4" poster="media/anim-t/${encodeURIComponent(X.id)}.webp"
-      loop muted playsinline preload="metadata" controls aria-label="${esc(X.name)}"
-      onerror="animationFallback(this)"></video></div>
-  <figcaption><button type="button" class="btn-ghost anim-speed" data-act="anim-speed" aria-pressed="false">Ralenti ½×</button><span class="credit">Animation : Open Exercise Figures (CC0)</span></figcaption></figure>`;
-  if(inf.rp&&!inf.img){const CR='Illustrations : <a href="https://repdb.co" target="_blank" rel="noopener">Exercise data by RepDB (repdb.co)</a>',u=t=>`src="media/repdb/${inf.rp}-${t}.webp"`;
-    if(inf.rp1)return`<figure class="media-wrap"><div class="media gifonly rp" id="media"><img class="f0" ${u('main')} alt="${esc(X.name)}" onerror="this.closest('.media-wrap').remove()"></div><figcaption><span></span><span class="credit">${CR}</span></figcaption></figure>`;
-    return`<figure class="media-wrap"><div class="media rp ${ui.mediaSplit?'split':''}" id="media"><img class="f0" ${u('start')} alt="${esc(X.name)} : position de départ" onerror="this.closest('.media-wrap').remove()"><img class="f1" loading="lazy" ${u('peak')} alt="${esc(X.name)} : position d'arrivée"></div>
-  <figcaption><button class="btn-ghost" data-act="media-mode">${icon('film')}<span id="media-lbl">${ui.mediaSplit?'Voir l\'animation':'Voir les 2 positions'}</span></button><span class="credit">${CR}</span></figcaption></figure>`}
-  if(inf.oe&&!inf.img){const CR='Illustrations : Open Exercise Illustrations (CC0)',u=t=>`src="media/oei/${inf.oe}-${t}.webp"`;
-    if(inf.oe1)return`<figure class="media-wrap"><div class="media gifonly oe" id="media"><img class="f0" ${u('hold')} alt="${esc(X.name)}" onerror="this.closest('.media-wrap').remove()"></div><figcaption><span></span><span class="credit">${CR}</span></figcaption></figure>`;
-    return`<figure class="media-wrap"><div class="media oe ${ui.mediaSplit?'split':''}" id="media"><img class="f0" ${u('start')} alt="${esc(X.name)} : position de départ" onerror="this.closest('.media-wrap').remove()"><img class="f1" loading="lazy" ${u('end')} alt="${esc(X.name)} : position d'arrivée"></div>
-  <figcaption><button class="btn-ghost" data-act="media-mode">${icon('film')}<span id="media-lbl">${ui.mediaSplit?'Voir l\'animation':'Voir les 2 positions'}</span></button><span class="credit">${CR}</span></figcaption></figure>`}
-  if(!inf.img){if(!MAIN_M.includes(X.muscle))return'';return`<figure class="media-wrap"><div class="musmap">${bodySVG({},m=>m===X.muscle?'rs-target':'rs-n')}</div><figcaption><span class="credit">Muscle travaillé : <b>${esc(X.muscle)}</b></span></figcaption></figure>`}
-  return`<figure class="media-wrap"><div class="media ${ui.mediaSplit?'split':''}" id="media"><img class="f0" ${imgAttr(inf.img,0)} alt="${esc(X.name)} : position de départ" onerror="this.closest('.media-wrap').remove()"><img class="f1" loading="lazy" ${imgAttr(inf.img,1)} alt="${esc(X.name)} : position d'arrivée"></div>
-  <figcaption><button class="btn-ghost" data-act="media-mode">${icon('film')}<span id="media-lbl">${ui.mediaSplit?'Voir l\'animation':'Voir les 2 positions'}</span></button><span class="credit">Photos : Free Exercise DB</span></figcaption></figure>`}
-function animationFallback(video){
-  const figure=video.closest('.media-wrap');
-  const id=decodeURIComponent(video.getAttribute('src').split('/').pop().replace(/\.mp4$/,''));
-  if(!figure)return;
-  figure.outerHTML=mediaHTML(ex(id),false);hydrate()
+function mediaFrame(X,kind,content,credit,controls=""){
+  return `<figure class="media-wrap exercise-media" data-exercise="${esc(X.id)}" data-kind="${kind}">
+    <div class="exercise-stage">${content}</div>
+    <figcaption class="exercise-caption"><span class="media-kind">${TR(kind==="video"?"Animation 3D":kind==="still"?"Illustration":"Repère musculaire")}</span>
+      ${controls}<span class="credit">${credit}</span></figcaption></figure>`
+}
+function mediaHTML(X,allowAnimation=true,allowStill=true){
+  const inf=INFO[X.id]||{},id=encodeURIComponent(X.id);
+  if(allowAnimation&&AANIM(X.id))return mediaFrame(X,"video",
+    `<div class="media anim" id="media"><video class="f0" data-src="media/anim/${id}.mp4" poster="media/anim-t/${id}.webp"
+      loop muted playsinline preload="none" aria-label="${esc(X.name)}" onerror="exerciseMediaFallback(this)"></video>
+      <button class="btn btn-primary media-play" data-act="anim-play">${icon("play")}Lire l’animation</button></div>`,
+    `<a href="https://github.com/AbanoubAmir/open-exercise-figures" target="_blank" rel="noopener">Open Exercise Figures · CC0</a>`,
+    `<button class="btn-ghost anim-speed" data-act="anim-speed" aria-pressed="false">Ralenti ½×</button>`);
+  if(allowStill&&(inf.img||inf.rp||inf.oe)){
+    const source=inf.img?"photo":inf.rp?"rp":"oe";
+    const single=source==="rp"?inf.rp1:source==="oe"&&inf.oe1;
+    const credit={photo:"Photos : Free Exercise DB",rp:`<a href="https://repdb.co" target="_blank" rel="noopener">Exercise data by RepDB (repdb.co)</a>`,oe:"Open Exercise Illustrations · CC0"}[source];
+    const attrs=i=>{
+      if(source==="photo")return imgAttr(inf.img,i);
+      const key=source==="rp"?inf.rp:inf.oe;
+      const suffix=single?(source==="rp"?"main":"hold"):i?(source==="rp"?"peak":"end"):"start";
+      return `src="media/${source==="rp"?"repdb":"oei"}/${encodeURIComponent(key)}-${suffix}.webp"`
+    };
+    const classes=[source==="photo"?"":source,single?"gifonly":ui.mediaSplit?"split":""].join(" ");
+    const image=(i,alt)=>`<img class="f${i}" ${attrs(i)} decoding="async" alt="${esc(alt)}" onerror="exerciseMediaFallback(this)">`;
+    const controls=single?"":`<button class="btn-ghost" data-act="media-mode">${icon("film")}<span id="media-lbl">${ui.mediaSplit?"Voir l’animation":"Voir les 2 positions"}</span></button>`;
+    const still=image(0,single?X.name:X.name+" · "+TR("position de départ"));
+    return mediaFrame(X,"still",`<div class="media ${classes}" id="media">${still}${single?"":image(1,X.name+" · "+TR("position d’arrivée"))}</div>`,credit,controls)
+  }
+  const label=`${TR("Muscle travaillé")} · ${esc(X.muscle)}`;
+  return mediaFrame(X,"diagram",`<div class="musmap" role="img" aria-label="${label}">${MAIN_M.includes(X.muscle)?bodySVG({},m=>m===X.muscle?"rs-target":"rs-n"):`<span aria-hidden="true">${esc(X.muscle)}</span>`}</div>`,label)
+}
+function exerciseMediaFallback(element){
+  const frame=element.closest(".exercise-media");
+  if(!frame)return;
+  const moveFocus=frame.contains(document.activeElement);
+  const target=ex(frame.dataset.exercise);
+  const replacement=mediaHTML(target,false,frame.dataset.kind==="video");
+  frame.insertAdjacentHTML("afterend",replacement);
+  const next=frame.nextElementSibling;frame.remove();hydrate();
+  if(moveFocus&&next){next.tabIndex=-1;next.focus()}
+}
+function playExerciseAnimation(){
+  const video=$("#media video"),button=$("[data-act=anim-play]");
+  if(!video||!button)return;
+  if(!video.getAttribute("src"))video.src=video.dataset.src;
+  video.play().then(()=>{
+    if(!button.isConnected)return;
+    video.controls=true;
+    if(document.activeElement===button){video.tabIndex=0;video.focus()}
+    button.hidden=true
+  }).catch(error=>{if(error.name!=="AbortError"&&video.isConnected&&video.error)exerciseMediaFallback(video)})
 }
 function howHTML(X){const inf=INFO[X.id];if(!inf||!inf.s||!inf.s.length)return'';
   return`<section class="how"><h2>Comment faire</h2><ol class="howl">${inf.s.map(t=>`<li>${esc(t)}</li>`).join('')}</ol>${inf.tip?`<p class="tip"><b>Conseil</b>${esc(inf.tip)}</p>`:''}</section>`}
@@ -1056,6 +1085,7 @@ function mergeImport(d){
 
 /* ================= Actions ================= */
 const ACTS={
+  'anim-play'(){playExerciseAnimation()},
   'gym-manage'(){gymManage()},
   'gym-edit'(id){gymEdit(id)},
   'express-toggle'(){
@@ -1113,7 +1143,7 @@ const ACTS={
   'p-create'(){const P=ui.picker;createExerciseDlg(P.q,MUSCLES.includes(P.muscle)?P.muscle:'')},
   'p-info'(id){pushDetail({kind:'ex',id})},
   'media-mode'(){ui.mediaSplit=!ui.mediaSplit;const m=$('#media'),l=$('#media-lbl');if(m)m.classList.toggle('split',ui.mediaSplit);if(l)l.textContent=ui.mediaSplit?"Voir l'animation":'Voir les 2 positions'},
-  'x-reset'(){ui.xq='';ui.xEquip='';ui.xMuscle='Tous';renderMain();$('#catalogue-query')?.focus()},
+  'x-reset'(){ui.xq='';ui.xEquip='';ui.xAnimation='';ui.xMuscle='Tous';renderMain();$('#catalogue-query')?.focus()},
   'x-muscle'(m){ui.xMuscle=m;renderMain();const c=$('#main .chip.on');if(c)c.scrollIntoView({inline:'center',block:'nearest'})},
   'x-open'(id){pushDetail({kind:'ex',id})},
   'x-create'(){createExerciseDlg(ui.xq,MUSCLES.includes(ui.xMuscle)?ui.xMuscle:'')},
@@ -1229,6 +1259,7 @@ document.addEventListener('change',e=>{const el=e.target,f=el.dataset&&el.datase
   if(f==='rest'){const E=findE(el.dataset.u);if(E){E.rest=+el.value;save()}}
   else if(f==='pequip'){ui.picker.equip=el.value;renderPicker(false)}
   else if(f==='xequip'){ui.xEquip=el.value;renderXList()}
+  else if(f==='xanimation'){ui.xAnimation=el.value;renderXList()}
   else if(f==='defrest'){S.settings.rest=+el.value;save()}
   else if(f==='replo'){S.settings.repLo=+el.value;if(S.settings.repHi<=S.settings.repLo)S.settings.repHi=S.settings.repLo+2;save();renderMain()}
   else if(f==='rephi'){S.settings.repHi=+el.value;if(S.settings.repLo>=S.settings.repHi)S.settings.repLo=Math.max(1,S.settings.repHi-2);save();renderMain()}

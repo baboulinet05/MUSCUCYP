@@ -87,13 +87,23 @@ with sync_playwright() as p:
     pilot = page(OLD_SAVE)
     pilot.evaluate("closeDlg();pushDetail({kind:'ex',id:'pompe-archer'})")
     pilot.locator('video').wait_for()
-    check('animation accessible et au repos à l’ouverture', pilot.evaluate("document.querySelector('video').controls && document.querySelector('video').paused"))
+    check('animation accessible et au repos à l’ouverture', pilot.evaluate("!!document.querySelector('[data-act=anim-play]') && document.querySelector('video').paused"))
+    check('pas de source vidéo demandée avant lecture',pilot.evaluate("!document.querySelector('video').getAttribute('src')"))
     pilot.locator('[data-act="anim-speed"]').click()
     check('ralenti et état annoncé', pilot.evaluate("document.querySelector('video').playbackRate===0.5 && document.querySelector('[data-act=anim-speed]').getAttribute('aria-pressed')==='true'"))
     pilot.locator('[data-act="anim-speed"]').click()
     check('retour à la vitesse normale', pilot.evaluate("document.querySelector('video').playbackRate===1"))
     pilot.evaluate("document.querySelector('video').dispatchEvent(new Event('error'))")
     check('illustration ou schéma conservé après une erreur vidéo', pilot.evaluate("!document.querySelector('video') && !!document.querySelector('.media-wrap')"))
+    pilot.evaluate("ui.detail=[];ui.tab='exercices';renderAll()")
+    for mode in ('yes','no'):
+        pilot.locator('[data-f=xanimation]').select_option(mode)
+        check('filtre animation ' + mode, pilot.evaluate("""mode=>{
+          const ids=[...document.querySelectorAll('#xlist [data-act^="x-open:"]')].map(e=>e.dataset.act.slice(7));
+          return ids.length>0&&ids.every(id=>AANIM(id)===(mode==='yes'))
+        }""",mode))
+    pilot.locator('[data-act=x-reset]').click()
+    check('réinitialiser efface aussi le filtre média', pilot.locator('[data-f=xanimation]').input_value()=='')
     check('générateur limité aux équipements exacts de la salle', pilot.evaluate("""()=>{
       const out=genWorkout({dur:30,zone:'full',eq:[],equipment:['Haltères']}).exercises;
       return out.length>0&&out.every(e=>ex(e.exId).equip==='Haltères')
@@ -126,6 +136,7 @@ with sync_playwright() as p:
 
     print("PWA hors ligne")
     offline = b.new_context(locale='en-US', service_workers='allow')
+    offline.add_init_script("if (!localStorage.getItem('carnet-fonte-v1')) localStorage.setItem('carnet-fonte-v1', JSON.stringify({history:[],settings:{onboarded:1}}))")
     off = offline.new_page()
     off.goto(URL)
     off.evaluate("navigator.serviceWorker.ready")
@@ -133,11 +144,15 @@ with sync_playwright() as p:
     off.evaluate("fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}}).then(r=>r.arrayBuffer())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='6.7' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='6.8' && EN && BUILTIN.length===2016"))
     check('lecture partielle hors ligne d’une vidéo mise en cache',off.evaluate("""async()=>{
       const r=await fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}});
       return r.status===206&&(await r.arrayBuffer()).byteLength===32
     }"""))
+    off.evaluate("closeDlg();pushDetail({kind:'ex',id:'pompe-archer'})")
+    off.locator('[data-act=anim-play]').click()
+    off.wait_for_function("document.querySelector('video')?.controls")
+    check('le lecteur lance la vidéo en mode hors ligne',off.evaluate("!document.querySelector('video').paused"))
     offline.close()
 
     print("SDK Google hébergé avec l'appli")
@@ -622,9 +637,12 @@ with sync_playwright() as p:
     pg.evaluate("try{closeDlg()}catch(e){};pushDetail({kind:'ex',id:'flexion-laterale-45'})")
     pg.wait_for_timeout(900)
     check('la fiche affiche une video', pg.evaluate("!!document.querySelector('.media.anim video')"))
-    check('la video est en lecture automatique et en boucle',
+    check('la video est prête pour une lecture locale en boucle',
           pg.evaluate("(()=>{const v=document.querySelector('.media.anim video');return !!v&&v.loop&&v.muted&&v.hasAttribute('playsinline')})()"))
-    check('la source pointe le bon fichier',
+    pg.locator('[data-act=anim-play]').click()
+    pg.wait_for_function("document.querySelector('.media.anim video')?.readyState>=2")
+    pg.wait_for_function("document.querySelector('.media.anim video')?.controls")
+    check('la source pointe le bon fichier après activation',
           pg.evaluate("document.querySelector('.media.anim video')?.getAttribute('src')") == 'media/anim/flexion-laterale-45.mp4')
     check('la licence est creditee',
           'CC0' in (pg.evaluate("document.querySelector('.media-wrap .credit')?.textContent") or ''))
