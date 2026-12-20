@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='6.6';
+const APP_VERSION='6.7';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -301,6 +301,11 @@ function computePRs(rec){const prs=[],seen=new Set();for(const e of rec.exercise
   return prs}
 const monday=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime()};
 
+const exerciseSearchIndex=new WeakMap();
+function searchText(x){
+  if(!exerciseSearchIndex.has(x))exerciseSearchIndex.set(x,norm([x.name,x.muscle,x.equip,x.en||""].join(" ")));
+  return exerciseSearchIndex.get(x)
+}
 function filterEx(q,muscle,equip){
   let L;
   if(muscle==='Récents')L=recentIds().map(ex).filter(x=>EXI[x.id]);
@@ -308,7 +313,7 @@ function filterEx(q,muscle,equip){
   else{L=allEx();if(muscle&&muscle!=='Tous')L=L.filter(x=>x.muscle===muscle)}
   if(equip)L=L.filter(x=>x.equip===equip);
   if(!S.settings.showRare&&muscle!=='Favoris'&&muscle!=='Récents'){const U=usesMap(),F=new Set(S.fav||[]);L=L.filter(x=>!x.rare||U[x.id]||F.has(x.id))}
-  if(q&&q.trim()){let nq=norm(q.trim());const sub=[];for(const k of Object.keys(ALIAS).sort((x,y)=>y.length-x.length))if(nq.includes(k)){nq=nq.replace(k,'{'+sub.length+'}');sub.push(ALIAS[k])}nq=nq.replace(/\{(\d+)\}/g,(_,n)=>' '+sub[n]+' ');const toks=nq.split(/\s+/).filter(Boolean);const raw=norm(q.trim()).split(/\s+/).filter(Boolean);L=L.filter(x=>{const h=norm(x.name+' '+x.muscle+' '+x.equip+' '+(x.en||''));return toks.every(t=>h.includes(t))||raw.every(t=>h.includes(t))})}
+  if(q&&q.trim()){let nq=norm(q.trim());const sub=[];for(const k of Object.keys(ALIAS).sort((x,y)=>y.length-x.length))if(nq.includes(k)){nq=nq.replace(k,'{'+sub.length+'}');sub.push(ALIAS[k])}nq=nq.replace(/\{(\d+)\}/g,(_,n)=>' '+sub[n]+' ');const toks=nq.split(/\s+/).filter(Boolean);const raw=norm(q.trim()).split(/\s+/).filter(Boolean);L=L.filter(x=>{const h=searchText(x);return toks.every(t=>h.includes(t))||raw.every(t=>h.includes(t))})}
   if(muscle!=='Récents'){const F=new Set(S.fav||[]);L.sort((a,b)=>(F.has(b.id)-F.has(a.id))||a.name.localeCompare(b.name,'fr'))}
   return L}
 
@@ -532,19 +537,37 @@ function renderResume(){const r=$('#resume');
 
 function platesHTML(){return`<div class="plates" aria-hidden="true"><i style="height:34px;background:var(--fail)"></i><i style="height:30px;background:var(--drop)"></i><i style="height:26px;background:var(--warm)"></i><i style="height:22px;background:var(--done-ink)"></i></div>`}
 
+function homeNext(){
+  const now=new Date(),today=dow(now);
+  for(let offset=0;offset<=7;offset++){
+    const id=(S.plan||{})[(today+offset)%7],routine=S.routines.find(r=>r.id===id);
+    if(!routine||(!offset&&doneOn(now).length))continue;
+    const date=new Date(now);date.setDate(now.getDate()+offset);
+    return {routine,day:cap(fmtDay(date))}
+  }
+  return null
+}
+function homeHero(){
+  const next=homeNext(),active=S.active;
+  return `<section class="home-hero" aria-labelledby="home-next"><p class="eyebrow">${active?TR("En cours"):TR("Prochaine séance")}</p>
+    <h2 id="home-next">${esc(active?.name||next?.routine.name||TR("À toi de jouer"))}</h2>
+    ${next&&!active?`<p>${esc(next.day)} · ${next.routine.exercises.length} ${TR("exercices")}</p>`:""}
+    <div class="btnrow"><button class="btn btn-primary" data-act="${active?"resume":next?"start-routine:"+esc(next.routine.id):"start-empty"}">${icon("play")}${active?"Reprendre":next?"Démarrer":"Démarrer une séance vide"}</button>
+    <button class="btn btn-soft" data-act="plan-open">${icon("cal")}Planning</button></div></section>`
+}
 function seanceView(){
   const wk=monday(Date.now());const thisWeek=S.history.filter(w=>w.start>=wk);
   const R=S.routines;
   return`<div class="wrap">
   <header class="vh"><div><p class="eyebrow">${esc(cap(fmtDay(Date.now())))}</p><h1>Séance</h1></div></header>
+  ${homeHero()}
   ${S.history.length?`<div class="today-line">
     <div class="mini"><span class="k">Cette semaine</span><span class="v">${S.settings.weekGoal?`${thisWeek.length} / ${S.settings.weekGoal} séances`:`${thisWeek.length} séance${thisWeek.length>1?'s':''}`}</span>${S.settings.weekGoal?`<span class="wkbar" aria-hidden="true">${Array.from({length:S.settings.weekGoal},(_,i)=>`<i class="${i<thisWeek.length?'on':''}"></i>`).join('')}</span>`:''}</div>
     <div class="mini"><span class="k">Volume semaine</span><span class="v">${fmtVol(thisWeek.reduce((a,w)=>a+wVolume(w),0))}</span></div>
   </div>`:`<div class="hello"><b>Première séance</b><span>Démarre une séance vide et ajoute tes exercices au fur et à mesure, ou crée une routine pour les retrouver d'un seul coup la prochaine fois.</span></div>`}
   ${syncLate()?`<div class="bkp" data-sync-late="1"><p><b>Sauvegarde en ligne en retard</b>Rien n'est parti sur ton compte Google depuis <b>${syncLate()} jours</b>. ${S.settings.syncErr?esc(S.settings.syncErr)+' ':''}Tes séances ne sont que sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="sync-retry">Réessayer</button><button class="btn btn-soft sm" data-act="sync-later">Plus tard</button></div></div>`:''}
   ${backupDue()?`<div class="bkp"><p><b>Sauvegarde tes données</b>${S.settings.lastExport?`Dernier export il y a ${Math.floor((Date.now()-S.settings.lastExport)/864e5)} jours.`:'Tu n\'as encore jamais exporté.'} Tout est stocké sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="export">Exporter</button><button class="btn btn-soft sm" data-act="bkp-later">Plus tard</button></div></div>`:''}
-  ${S.active?'':`<button class="btn btn-primary block lg" data-act="start-empty">${icon('plus')}Démarrer une séance vide</button>`}
-  ${S.active?`<button class="btn btn-primary block lg" data-act="resume">${icon('play')}Reprendre la séance en cours</button>`:''}
+  ${!S.active&&homeNext()?`<button class="btn btn-soft block" data-act="start-empty">${icon('plus')}Démarrer une séance vide</button>`:''}
   ${planCardHTML()||nextHTML()}
   ${S.active?'':`<div class="btnrow two"><button class="btn btn-soft" data-act="wu-start">${icon('flame')}Échauffement</button><button class="btn btn-soft" data-act="gen-open">${icon('zap')}Générer</button></div>`}
   ${deloadCardHTML()}
@@ -595,17 +618,17 @@ function histView(){
   ${html}</div>`}
 
 function equipSelect(f,val){return`<select class="sel" data-f="${f}" aria-label="Équipement"><option value="">Tout équipement</option>${EQUIP.map(e=>`<option ${e===val?'selected':''}>${e}</option>`).join('')}</select>`}
-function chipsHTML(act,val){return`<div class="chips">${['Tous','Récents','Favoris',...MUSCLES].map(m=>`<button class="chip ${m===val?'on':''}" data-act="${act}:${m}">${m}</button>`).join('')}</div>`}
+function chipsHTML(act,val){return`<div class="chips">${['Tous','Récents','Favoris',...MUSCLES].map(m=>`<button class="chip ${m===val?'on':''}" data-act="${act}:${m}" aria-pressed="${m===val}">${m}</button>`).join('')}</div>`}
 function avHTML(X,cls){const inf=INFO[X.id];return`<span class="av ${cls||''}">${ABBR[X.muscle]||'•'}${(S.fav||[]).includes(X.id)?'<span class="star" aria-label="favori">★</span>':''}${AANIM(X.id)?`<img src="media/anim-t/${encodeURIComponent(X.id)}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:inf&&inf.img?`<img ${imgAttr(inf.img,0,true)} alt="" loading="lazy" decoding="async" onerror="this.remove()">`:inf&&inf.rp?`<img src="media/repdb/${inf.rp}-t.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:inf&&inf.oe?`<img src="media/oei/${inf.oe}-t.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}</span>`}
 function exItem(X,mode,selected,uses){const body=`${avHTML(X)}<span class="xt"><span class="t">${esc(X.name)}</span><span class="s">${esc(X.muscle)} · ${esc(X.equip)}${X.custom?' · perso':''}${uses?` · ${uses}×`:''}</span></span>`;
   if(mode!=='pick')return`<button class="xi" data-act="x-open:${X.id}">${body}${icon('chev-right')}</button>`;
   return`<div class="xi"><button class="xi-main" data-act="p-toggle:${X.id}">${body}<span class="tick ${selected?'on':''}">${selected?icon('check'):''}</span></button><button class="icon-btn" data-act="p-info:${X.id}" aria-label="Voir la fiche de ${esc(X.name)}">${icon('info')}</button></div>`}
-function exView(){return`<div class="wrap"><header class="vh"><div><p class="eyebrow">${filterEx('','Tous','').length} exercices</p><h1>Exercices</h1></div><button class="btn btn-soft sm" data-act="x-create">${icon('plus')}Créer</button></header>
-  <label class="search">${icon('search')}<input type="search" data-f="xq" value="${esc(ui.xq)}" placeholder="Rechercher un exercice" autocomplete="off" aria-label="Rechercher"></label>
+function exView(){return`<div class="wrap catalogue"><header class="vh"><div><p class="eyebrow">${allEx().length} exercices</p><h1>Exercices</h1></div><button class="btn btn-soft sm" data-act="x-create">${icon('plus')}Créer</button></header>
+  <div class="catalogue-search"><label class="search">${icon('search')}<input id="catalogue-query" type="search" data-f="xq" value="${esc(ui.xq)}" placeholder="Rechercher un exercice" autocomplete="off" aria-label="Rechercher"></label><button class="btn btn-soft" data-act="x-reset">Réinitialiser</button></div>
   ${chipsHTML('x-muscle',ui.xMuscle)}${equipSelect('xequip',ui.xEquip)}<div id="xlist">${xlistHTML()}</div></div>`}
 function xlistHTML(){const L=filterEx(ui.xq,ui.xMuscle,ui.xEquip),U=usesMap();
   if(!L.length)return`<div class="empty"><b>Aucun résultat</b>${ui.xMuscle==='Favoris'?'Touche l\'étoile d\'un exercice pour le retrouver ici.':ui.xMuscle==='Récents'?'Les exercices que tu fais apparaîtront ici.':'Essaie un autre mot ou crée ton propre exercice.'}<div style="margin-top:12px"><button class="btn btn-soft sm" data-act="x-create">${icon('plus')}Créer « ${esc(ui.xq||'un exercice')} »</button></div></div>`;
-  return`<div class="count-line">${L.length} exercice${L.length>1?'s':''}</div>`+L.map(X=>exItem(X,'browse',false,U[X.id])).join('')}
+  return`<div class="count-line" role="status">${L.length} exercice${L.length>1?'s':''}</div>`+L.map(X=>exItem(X,'browse',false,U[X.id])).join('')}
 function renderXList(){const l=$('#xlist');if(l)l.innerHTML=xlistHTML()}
 
 function setView(){
@@ -669,9 +692,9 @@ function expressHTML(workout){
     <button class="btn btn-primary sm" data-act="ed-finish">Terminer</button></div>
     <div class="sheet-body"><div class="wrapx ed-wrap">
     <h2>Mode séance express</h2><p aria-live="polite">${next?esc(ex(next.exId).name)+' · '+TR('Série')+' '+(index+1):TR('Toutes les séries sont validées.')}</p>
-    ${next?exCardHTML(next,true,{}):''}
+    ${next?`<div class="express-card">${exCardHTML(next,true,{},index)}</div>`:''}
     </div></div><div class="express-actions">
-    ${next?`<button class="btn btn-primary block" data-act="set-done:${next.uid}:${index}">Valider la série suivante</button>`:''}
+    ${next?`<button class="btn btn-primary block" data-act="set-done:${next.uid}:${index}">Valider la série ${index+1}</button>`:''}
     <button class="btn btn-soft block" data-act="express-toggle">Revenir à la séance complète</button></div>`
 }
 function editorHTML(T){const W=ui.edMode==='workout';
@@ -693,9 +716,10 @@ function editorHTML(T){const W=ui.edMode==='workout';
   </div></div>`}
 function ph(E,i){const s=E.sets[i];if(s.t==='w'&&(s.ta||s.tb))return{a:s.ta||'',b:s.tb||''};const g=suggestFor(E,i);
   return{a:g&&g.a?fmt(g.a):(s.ta||''),b:g&&g.b?fmt(g.b):(s.tb||'')}}
-function exCardHTML(E,W,L){L=L||{};const ssOn=E.ss&&(E.ss in L);
+function exCardHTML(E,W,L,onlySet=null){L=L||{};const ssOn=E.ss&&(E.ss in L);
   const X=ex(E.exId),T=TYPES[X.type];let n=0;let upDl=0,upDown=0,upInc=0,upRep=0;
   const rows=E.sets.map((s,i)=>{const lab=s.t==='n'?String(++n):s.t==='w'?'É':s.t==='d'?'D':'F';
+    if(onlySet!==null&&i!==onlySet)return '';
     const ia=`<input class="sin" data-f="a" data-u="${E.uid}" data-i="${i}" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${esc(s.a)}" placeholder="${W?esc(ph(E,i).a):'—'}" aria-label="${T.a} série ${i+1}">`;
     const ib=`<input class="sin" data-f="b" data-u="${E.uid}" data-i="${i}" inputmode="${X.type==='c'?'decimal':'numeric'}" enterkeyhint="done" autocomplete="off" value="${esc(s.b)}" placeholder="${W?esc(ph(E,i).b):'—'}" aria-label="${T.b} série ${i+1}">`;
     const lb=`<button class="slabel ${s.t}" data-act="set-type:${E.uid}:${i}" aria-label="Type de série ${i+1}">${lab}${s.rir!=null&&s.rir!==''?`<i>R${s.rir}</i>`:''}</button>`;
@@ -1089,6 +1113,7 @@ const ACTS={
   'p-create'(){const P=ui.picker;createExerciseDlg(P.q,MUSCLES.includes(P.muscle)?P.muscle:'')},
   'p-info'(id){pushDetail({kind:'ex',id})},
   'media-mode'(){ui.mediaSplit=!ui.mediaSplit;const m=$('#media'),l=$('#media-lbl');if(m)m.classList.toggle('split',ui.mediaSplit);if(l)l.textContent=ui.mediaSplit?"Voir l'animation":'Voir les 2 positions'},
+  'x-reset'(){ui.xq='';ui.xEquip='';ui.xMuscle='Tous';renderMain();$('#catalogue-query')?.focus()},
   'x-muscle'(m){ui.xMuscle=m;renderMain();const c=$('#main .chip.on');if(c)c.scrollIntoView({inline:'center',block:'nearest'})},
   'x-open'(id){pushDetail({kind:'ex',id})},
   'x-create'(){createExerciseDlg(ui.xq,MUSCLES.includes(ui.xMuscle)?ui.xMuscle:'')},
@@ -1166,8 +1191,8 @@ const ACTS={
   'rec-open'(){pushDetail({kind:'rec'})},'badges-open'(){pushDetail({kind:'badges'})},'plan-open'(){pushDetail({kind:'plan'})},
   'plan-clear'(){S.plan={};save();renderDetail();renderMain()},
   'gen-open'(z){closeDlg();genDlg(z&&GEN_ZONES[z]?z:null)},
-  'gen-swap'(i){const W=ui.gen;if(!W)return;i=+i;const e=W.exercises[i];const alt=suggestReplace(e.exId,6).filter(x=>!W.exercises.some(y=>y.exId===x.id));if(!alt.length){flash('Pas d\'autre exercice équivalent');return}
-    const X=alt[Math.floor(Math.random()*Math.min(3,alt.length))];e.exId=X.id;const o=S.settings.gen;genShow(o,W)},
+  'gen-swap'(i){const W=ui.gen;if(!W)return;i=+i;const e=W.exercises[i];if(!e||!ui.genOptions)return;const used=new Set(W.exercises.map(x=>x.exId));const allowed=generatorEquipment(ui.genOptions);const alt=suggestReplace(e.exId,6,x=>allowed.has(x.equip)&&!used.has(x.id));if(!alt.length){flash('Pas d\'autre exercice équivalent');return}
+    const X=alt[Math.floor(Math.random()*Math.min(3,alt.length))];e.exId=X.id;genShow(ui.genOptions,W)},
   'rp-pick'(id){replaceWith(id)},
   'lb-setup'(){lbSetupDlg()},'lb-add'(){lbAddDlg()},'lb-invite'(){lbInviteDlg()},'lb-refresh'(){lbRefresh(true);flash('Actualisation…')},
   'lb-tab'(k){ui.lbTab=k;renderDetail()},'lb-sort'(t,k){ui.lbSort=Object.assign({},ui.lbSort,{[t]:k});try{localStorage.setItem('fonte-lbsort',JSON.stringify(ui.lbSort))}catch(e){}renderDetail()},
@@ -1318,8 +1343,8 @@ function recHTML(){const f=fatigue();const L=MAIN_M.map(m=>[m,f[m],recState(f[m]
 
 /* ================= Remplacements suggérés ================= */
 const firstWord=n=>norm(n).split(/[\s(:]/)[0];
-function suggestReplace(id,n=4){const X=ex(id);if(!X||!X.muscle)return[];const U=usesMap(),F=new Set(S.fav||[]),fw=firstWord(X.name);
-  return allEx().filter(y=>y.id!==id&&y.muscle===X.muscle&&!y.rare&&y.type===X.type).map(y=>{let sc=0;if(firstWord(y.name)===fw)sc+=3;if(U[y.id])sc+=2+Math.min(2,U[y.id]/5);if(F.has(y.id))sc+=2;if(y.equip!==X.equip)sc+=1;if(!y.edb)sc+=.5;return[sc,y]})
+function suggestReplace(id,n=4,allowed=()=>true){const X=ex(id);if(!X||!X.muscle)return[];const U=usesMap(),F=new Set(S.fav||[]),fw=firstWord(X.name);
+  return allEx().filter(y=>y.id!==id&&y.muscle===X.muscle&&!y.rare&&y.type===X.type&&allowed(y)).map(y=>{let sc=0;if(firstWord(y.name)===fw)sc+=3;if(U[y.id])sc+=2+Math.min(2,U[y.id]/5);if(F.has(y.id))sc+=2;if(y.equip!==X.equip)sc+=1;if(!y.edb)sc+=.5;return[sc,y]})
     .sort((a,b)=>b[0]-a[0]||a[1].name.localeCompare(b[1].name,'fr')).slice(0,n).map(x=>x[1])}
 
 /* ================= Générateur de séance ================= */
@@ -1330,7 +1355,8 @@ const GEN_ZONES={auto:['Selon ma récup',null],full:['Corps entier',['Quadriceps
 const GEN_EQ=[['Barre',['Barre','Barre EZ','Smith']],['Haltères',['Haltères']],['Machines et poulies',['Machine','Poulie']],['Poids du corps',['Poids du corps']],['Kettlebell',['Kettlebell']],['Élastique',['Élastique']]];
 const HYBRID=/squat|fente|step-up|burpee|planche|pont|tirage vertical|thruster/;const LEGS=new Set(['Quadriceps','Ischios','Fessiers','Mollets','Adducteurs']);
 const COMPOUND=/^(developpe|squat|souleve|rowing|tractions|dips|presse|fentes?|hip thrust|tirage|good morning|epaule|arrache|thruster|hack|pompes)/;
-function genWorkout(o){const n={30:4,45:5,60:6,75:7,90:8}[o.dur]||5;const eq=new Set(o.equipment||GEN_EQ.filter(([l])=>o.eq.includes(l)).flatMap(x=>x[1]));const U=usesMap(),F=new Set(S.fav||[]);
+function generatorEquipment(o){return new Set(o.equipment||GEN_EQ.filter(([l])=>(o.eq||[]).includes(l)).flatMap(x=>x[1]))}
+function genWorkout(o){const n={30:4,45:5,60:6,75:7,90:8}[o.dur]||5;const eq=generatorEquipment(o);const U=usesMap(),F=new Set(S.fav||[]);
   let slots;if(o.zone==='auto'){const f=fatigue();const big=['Quadriceps','Dos','Pectoraux','Ischios','Épaules','Fessiers','Biceps','Triceps','Mollets','Abdos'];const ready=big.filter(m=>recState(f[m])!=='tired').sort((a,b)=>f[a]-f[b]);
     slots=[];for(let i=0;slots.length<n&&i<20;i++)slots.push((ready.length?ready:big)[i%Math.max(1,(ready.length?ready:big).length)])}else slots=GEN_ZONES[o.zone][1];
   while(slots.length<n)slots=slots.concat(slots);slots=slots.slice(0,n);
@@ -1371,8 +1397,8 @@ function genDlg(zone){const g={...(S.settings.gen||{dur:60,zone:'full',eq:GEN_EQ
     if(gym)o.equipment=gym.equipment;
     if(!gym&&!o.eq.length){const e=$('#g-err');e.textContent='Coche au moins un matériel.';e.hidden=false;return false}S.settings.gymId=gym?.id||'';S.settings.gen={dur:o.dur,zone:o.zone,eq:o.eq};save();genShow(o,genWorkout(o))}},{label:'Annuler',kind:'soft'}]})}
 function genShow(o,W){if(!W.exercises.length)return openDlg({title:'Aucun exercice trouvé',html:'<p class="dtext">Avec ce matériel, je ne trouve rien pour cette zone. Coche plus de matériel.</p>',buttons:[{label:'Modifier',kind:'primary',fn:()=>{genDlg();return false}},{label:'Fermer',kind:'soft'}]});
-  ui.gen=W;openDlg({title:W.name,html:`<ol class="genl">${W.exercises.map((e,i)=>{const X=ex(e.exId);return`<li>${avHTML(X)}<span class="xt"><span class="t">${esc(X.name)}</span><span class="s">${e.sets.length} × ${e.sets[0].b}${X.type==='t'?' s':' reps'} · ${esc(X.muscle)}</span></span><button class="icon-btn" data-act="gen-swap:${i}" aria-label="Changer cet exercice">${icon('refresh')}</button></li>`}).join('')}</ol><p class="dtext" style="font-size:13px">Touche ↻ pour changer un exercice.</p>`,
-  buttons:[{label:'Démarrer',kind:'primary',fn:()=>{ensureNoActive(()=>startFrom(ui.gen,null))}},{label:'Enregistrer comme routine',kind:'soft',fn:()=>{S.routines.push({id:uid(),name:ui.gen.name.replace('Séance générée · ','Générée · '),exercises:clone(ui.gen.exercises)});save();renderMain();flash('Routine enregistrée')}},{label:'Régénérer',kind:'soft',fn:()=>{genShow(o,genWorkout(o));return false}},{label:'Fermer',kind:'soft'}]})}
+  ui.genOptions={...o,equipment:[...generatorEquipment(o)]};ui.gen=W;openDlg({title:W.name,html:`<ol class="genl">${W.exercises.map((e,i)=>{const X=ex(e.exId);return`<li>${avHTML(X)}<span class="xt"><span class="t">${esc(X.name)}</span><span class="s">${e.sets.length} × ${e.sets[0].b}${X.type==='t'?' s':' reps'} · ${esc(X.muscle)}</span></span><button class="icon-btn" data-act="gen-swap:${i}" aria-label="Changer cet exercice">${icon('refresh')}</button></li>`}).join('')}</ol><p class="dtext" style="font-size:13px">Touche ↻ pour changer un exercice.</p>`,
+  buttons:[{label:'Démarrer',kind:'primary',fn:()=>{ensureNoActive(()=>startFrom(ui.gen,null))}},{label:'Enregistrer comme routine',kind:'soft',fn:()=>{S.routines.push({id:uid(),name:ui.gen.name.replace('Séance générée · ','Générée · '),exercises:clone(ui.gen.exercises)});save();renderMain();flash('Routine enregistrée')}},{label:'Régénérer',kind:'soft',fn:()=>{const options=ui.genOptions;genShow(options,genWorkout(options));return false}},{label:'Fermer',kind:'soft'}]})}
 
 /* ================= Planning de la semaine ================= */
 const DAYS=['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
