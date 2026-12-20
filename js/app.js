@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='7.1.1';
+const APP_VERSION='7.2';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1251,6 +1251,8 @@ const ACTS={
   'pg-new'(){pgNewDlg()},
   'pg-detail'(id){pushDetail({kind:'pg',id})},
   'pg-dup'(id){const p=pgDupliquer(id);if(p){flash('Programme dupliqué');ui.detail=[];pushDetail({kind:'pg',id:p.id});renderMain()}},
+  'pg-del'(id){const p=pgListe().find(x=>x.id===id);if(!p)return;
+    confirmDlg('Supprimer ce programme ?',`« ${p.name} » sera supprimé sur tous tes appareils. Tes séances faites et tes routines ne changent pas.`,'Supprimer',()=>pgSupprimer(id))},
   'pg-statut'(id,st){pgStatut(id,st);renderDetail();renderMain();flash(st==='actif'?'Programme repris':st==='suspendu'?'Programme suspendu':'Programme archivé')},
   'pg-move'(id,cle){pgMoveDlg(id,cle)},
   'gen-open'(z){closeDlg();genDlg(z&&GEN_ZONES[z]?z:null)},
@@ -3151,6 +3153,15 @@ function pgStatut(id, statut) {
   save();
 }
 
+/* Supprimer un programme : on garde une trace de la suppression pour que les autres appareils
+   (et une ancienne sauvegarde) ne le fassent pas revenir. Les routines et l'historique restent. */
+function pgSupprimer(id) {
+  if (!pgListe().some(x => x.id === id)) return;
+  S.removedItems = [...(S.removedItems || []), 'programs/' + id];
+  S.programs = pgListe().filter(x => x.id !== id);
+  ui.detail = []; save(); renderDetail(); renderAll(); flash('Programme supprimé');
+}
+
 /* Reporter une seance manquee : on deplace la date, on ne supprime jamais la seance. */
 function pgReporter(id, cle, vers) {
   const p = pgListe().find(x => x.id === id); if (!p) return;
@@ -3248,7 +3259,8 @@ function pgDetailHTML(id) {
     p.status === 'suspendu' ? `<button class="btn btn-primary block" data-act="pg-statut:${esc(p.id)}:actif">Reprendre</button>` : '',
     p.status === 'archive' ? `<button class="btn btn-soft block" data-act="pg-statut:${esc(p.id)}:suspendu">Sortir des archives</button>` : '',
     `<button class="btn btn-soft block" data-act="pg-dup:${esc(p.id)}">Dupliquer</button>`,
-    p.status !== 'archive' ? `<button class="btn btn-soft block" data-act="pg-statut:${esc(p.id)}:archive">Archiver</button>` : ''
+    p.status !== 'archive' ? `<button class="btn btn-soft block" data-act="pg-statut:${esc(p.id)}:archive">Archiver</button>` : '',
+    `<button class="btn btn-danger block" data-act="pg-del:${esc(p.id)}">Supprimer</button>`
   ].join('');
   return `<div class="sheet-head"><button class="btn-ghost" data-act="d-close">${icon('chev-down')}Fermer</button><div class="sh-title">${esc(p.name)}</div><span style="width:70px"></span></div>
   <div class="sheet-body"><div class="wrapx dwrap">
