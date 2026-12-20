@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='7.2';
+const APP_VERSION='7.2.1';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1061,7 +1061,7 @@ function applyImport(txt){let d;try{d=JSON.parse(txt)}catch(e){return flash('Ce 
       <p class="dtext"><b>Remplacer</b> efface tes données actuelles au profit de celles-ci.</p>`,
     buttons:[
       {label:'Fusionner',kind:'primary',fn:async()=>{if(!await checkpoint('fusion'))return;mergeImport(d)}},
-      {label:'Remplacer',kind:'danger',fn:async()=>{if(!await checkpoint('import'))return;S={...defaultState(),...d,...restoredState(d),settings:localSettings(d),active:S.active||d.active};rebuildIndex();save();ui.tab='historique';renderAll();flash('Sauvegarde importée')}},
+      {label:'Remplacer',kind:'danger',fn:async()=>{if(!await checkpoint('import'))return;const pgr=pgRestaurer(d,S.removedItems);S={...defaultState(),...d,...restoredState(d),...pgr,settings:localSettings(d),active:S.active||d.active};rebuildIndex();save();ui.tab='historique';renderAll();flash('Sauvegarde importée')}},
       {label:'Annuler',kind:'soft'}]})}
 
 /* Fusion de deux sauvegardes. Rien n'est jamais supprimé : on ajoute ce qui manque,
@@ -2274,7 +2274,7 @@ async function restoreDlg(){openDlg({title:'Revenir en arrière',html:'<p class=
     ${L.length?`<p class="bk-h">Sur ce téléphone</p>${L.map(x=>row(x,'l')).join('')}`:'<p class="dtext">Pas encore de copie sur ce téléphone : la première sera faite aujourd\'hui.</p>'}
     ${C.length?`<p class="bk-h">Sur ton compte Google</p>${C.map(x=>row(x,'c')).join('')}`:''}`;renderDialog()}
 async function bkRestore(src,k){try{const owner=S.settings.fbUid;const d=src==='c'?await fbBackupRead(k):JSON.parse((await bkGet(k)).data);checkedBackup(d);if(!await checkpoint('restauration')||owner!==S.settings.fbUid||(src==='c'&&!fbOn()))return;
-    S={...defaultState(),...d,...restoredState(d),active:S.active||d.active||null,settings:localSettings(d)};
+    const pgr=pgRestaurer(d,S.removedItems);S={...defaultState(),...d,...restoredState(d),...pgr,active:S.active||d.active||null,settings:localSettings(d)};
     rebuildIndex();save();ui.editorOpen=false;ui.picker=null;ui.detail=[];renderAll();flash('Données restaurées')}
   catch(e){openDlg({title:'Restauration impossible',html:`<p class="dtext">${esc(e&&e.message||'Copie illisible')}</p>`,buttons:[{label:'OK',kind:'primary'}]})}}
 
@@ -3160,6 +3160,15 @@ function pgSupprimer(id) {
   S.removedItems = [...(S.removedItems || []), 'programs/' + id];
   S.programs = pgListe().filter(x => x.id !== id);
   ui.detail = []; save(); renderDetail(); renderAll(); flash('Programme supprimé');
+}
+
+/* Restaurer une sauvegarde : un programme supprime depuis ne doit pas etre re-supprime par la
+   trace de suppression du cloud. On le recree sous un nouvel identifiant, et on garde les traces
+   de suppression deja connues au lieu de les remplacer par celles, plus anciennes, de la sauvegarde. */
+function pgRestaurer(d, actuelles) {
+  const trace = new Set([...(actuelles || []), ...(d.removedItems || [])]);
+  const programs = (d.programs || []).map(p => trace.has('programs/' + p.id) ? {...p, id: uid(), updated: Date.now()} : p);
+  return {programs, removedItems: [...trace]};
 }
 
 /* Reporter une seance manquee : on deplace la date, on ne supprime jamais la seance. */

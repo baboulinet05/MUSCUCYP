@@ -152,7 +152,7 @@ with sync_playwright() as p:
     off.evaluate("fetch('lib/firebase/firebase-classique.js').then(r=>r.text())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.2' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.2.1' && EN && BUILTIN.length===2016"))
     check('SDK Google disponible hors ligne après un premier usage',off.evaluate("""async()=>{
       const r=await fetch('lib/firebase/firebase-classique.js');
       return r.ok && (await r.text()).includes('FBSDK')
@@ -915,6 +915,17 @@ with sync_playwright() as p:
       const autre=JSON.parse(avant);autre.programs=[PG('zomb')];
       const m=combineData(S,autre);
       return !cloud&&!m.programs.some(p=>p.id==='zomb')}"""))
+    check('restaurer une sauvegarde : un programme supprimé depuis revient et reste', sy.evaluate("""async()=>{
+      const avant=JSON.stringify(S);
+      S.programs=[PG('res1')];S.removedItems=[];save();await fbPush();
+      const sauve=JSON.parse(JSON.stringify(S));
+      pgSupprimer('res1');await fbPush();
+      const pgr=pgRestaurer(sauve,S.removedItems);
+      S={...S,...sauve,...pgr};save();await fbPush();
+      const cloud=(await fbRead()).programs||[];
+      const r=S.programs.find(p=>p.name==='Prog res1');
+      return !!r&&r.id!=='res1'&&!S.programs.some(p=>p.id==='res1')&&cloud.some(p=>p.id===r.id)
+        &&S.removedItems.includes('programs/res1')}"""))
     check('fusion répétable : la refaire ne change rien', sy.evaluate("""()=>{
       const l={...S,programs:[PG('a'),PG('b',{done:{'1:0':1}})]},r={...S,programs:[PG('b',{updated:5000,moved:{'2:1':7}}),PG('c')]};
       const une=combineData(l,r);return pgCles(une)===pgCles(combineData(une,r))}"""))
