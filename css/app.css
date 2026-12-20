@@ -631,3 +631,20 @@ body.st-on{overflow:hidden}
 .media-play{position:absolute;z-index:2;inset:auto auto 18px 50%;transform:translateX(-50%);white-space:nowrap}
 .media-play[hidden]{display:none}
 .catalogue select[data-f="xanimation"]{margin-inline-start:6px;max-width:100%}
+
+/* Programmes sur plusieurs semaines */
+.pg-head{display:flex;flex-direction:column;gap:8px;padding:0 0 12px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.pg-ht{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pg-ht b{font-size:1.02rem}
+.pg-bar{height:7px;border-radius:4px;background:var(--raised);overflow:hidden}
+.pg-bar i{display:block;height:100%;background:var(--accent);border-radius:4px;transition:width .3s}
+.pg-pct{font-size:.78rem;color:var(--muted)}
+.pg-next .s{text-transform:capitalize}
+.pg-sem{margin-top:10px}
+.pg-sem.recup{border-color:var(--warn-line,var(--line))}
+.pg-seance{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
+.pg-seance .ck{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
+.pg-seance .ck span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg-seance.ok .ck span{color:var(--muted);text-decoration:line-through}
+.pg-seance.late .pg-j{color:var(--accent)}
+.pg-j{font-size:.76rem;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
