@@ -98,11 +98,47 @@ with sync_playwright() as p:
       const out=genWorkout({dur:30,zone:'full',eq:[],equipment:['Haltères']}).exercises;
       return out.length>0&&out.every(e=>ex(e.exId).equip==='Haltères')
     }"""))
+    check('remplacement et régénération restent dans la salle sélectionnée', pilot.evaluate("""()=>{
+      const options={dur:30,zone:'bras',eq:[],equipment:['Haltères']};
+      const compliant=()=>ui.gen.exercises.length&&ui.gen.exercises.every(e=>ex(e.exId).equip==='Haltères');
+      genShow(options,genWorkout(options));
+      const id=ui.gen.exercises[0].exId;
+      ACTS['gen-swap'](0);
+      if(!compliant()||ui.gen.exercises[0].exId===id)return false;
+      MODAL.buttons.find(b=>b.label==='Régénérer').fn();
+      const ok=compliant();closeDlg();return ok
+    }"""))
+    check('accueil propose la routine planifiée',pilot.evaluate("""()=>{
+      S.plan={[dow(Date.now())]:S.routines[0].id};
+      return homeNext().routine.id===S.routines[0].id && homeHero().includes('start-routine:'+S.routines[0].id)
+    }"""))
+    check('réinitialisation du catalogue et retour du focus',pilot.evaluate("""()=>{
+      ui.tab='exercices';ui.xq='introuvable';ui.xEquip='Machine';ui.xMuscle='Favoris';
+      renderMain();ACTS['x-reset']();
+      return ui.xq===''&&ui.xEquip===''&&ui.xMuscle==='Tous'&&document.activeElement.id==='catalogue-query'
+    }"""))
     pilot.evaluate("ui.detail=[];renderDetail();startFrom(S.routines[0],null);ACTS['express-toggle']()")
     check('séance express accessible par le parcours normal', pilot.evaluate("S.active.express && !!document.querySelector('.express-actions [data-act^=set-done]')"))
+    check('mode express limité à la prochaine série',pilot.evaluate("document.querySelectorAll('.express-card [data-row]').length===1"))
     pilot.evaluate("ACTS['express-toggle']()")
     check('retour à la même séance complète', pilot.evaluate("S.active.express===false && !document.querySelector('.express-actions')"))
     pilot.context.close()
+
+    print("PWA hors ligne")
+    offline = b.new_context(locale='en-US', service_workers='allow')
+    off = offline.new_page()
+    off.goto(URL)
+    off.evaluate("navigator.serviceWorker.ready")
+    off.wait_for_function("navigator.serviceWorker.controller")
+    off.evaluate("fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}}).then(r=>r.arrayBuffer())")
+    offline.set_offline(True)
+    off.reload()
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='6.7' && EN && BUILTIN.length===2016"))
+    check('lecture partielle hors ligne d’une vidéo mise en cache',off.evaluate("""async()=>{
+      const r=await fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}});
+      return r.status===206&&(await r.arrayBuffer()).byteLength===32
+    }"""))
+    offline.close()
 
     print("SDK Google hébergé avec l'appli")
     # une appli installée n'arrive pas toujours à charger un module servi par un autre
