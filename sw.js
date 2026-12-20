@@ -1,5 +1,5 @@
 // Carnet de fonte : cache hors ligne
-const CACHE='fonte-7.2.1';
+const CACHE='fonte-7.4';
 const MEDIA_CACHE='fonte-media'; // photos et animations : gardées d'une version à l'autre
 // CORE = ce dont l'appli a besoin pour s'ouvrir, et rien d'autre.
 // Le SDK Firebase et la traduction anglaise en sont volontairement absents :
@@ -7,7 +7,7 @@ const MEDIA_CACHE='fonte-media'; // photos et animations : gardées d'une versio
 // plus bas les met en cache dès le premier usage réel. Les pré-charger coûtait
 // 1,7 Mo (SDK) + 1,2 Mo (anglais) à l'installation, pour des fichiers que la
 // plupart des installations n'ouvrent jamais.
-const CORE=['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./lib/qrcode.js','./media/logo.svg','./css/app.css?v=7.2.1','./js/data.js?v=7.2.1','./js/app.js?v=7.2.1'];
+const CORE=['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./lib/qrcode.js','./media/logo.svg','./css/app.css?v=7.4','./js/data.js?v=7.4','./js/app.js?v=7.4'];
 CORE.push('./media/fonts/figtree.woff',
   ...['Medium','SemiBold','Bold','ExtraBold'].map(weight=>'./media/fonts/barlow-condensed-'+weight+'.woff'));
 // Un réseau joignable mais très lent bloquait l'ouverture : la page attendait

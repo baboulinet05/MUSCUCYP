@@ -152,7 +152,7 @@ with sync_playwright() as p:
     off.evaluate("fetch('lib/firebase/firebase-classique.js').then(r=>r.text())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.2.1' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.4' && EN && BUILTIN.length===2016"))
     check('SDK Google disponible hors ligne après un premier usage',off.evaluate("""async()=>{
       const r=await fetch('lib/firebase/firebase-classique.js');
       return r.ok && (await r.text()).includes('FBSDK')
@@ -1092,6 +1092,42 @@ with sync_playwright() as p:
             pn.evaluate(f"ui.tab='{tab}';renderMain()"); pn.wait_for_timeout(150)
             over = pn.evaluate("(()=>{const W=document.documentElement.clientWidth;const clip=e=>{for(let a=e.parentElement;a&&a.id!=='main';a=a.parentElement){const o=getComputedStyle(a).overflowX;if(o!=='visible')return true}return false};return[...document.querySelectorAll('#main *')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.right>W+1&&!clip(e)}).length})()")
             check(f'onglet {tab} sans débordement à {w}px', over == 0, f'{over} élément(s)')
+    print("Personnalisation (7.4)")
+    pe = page(OLD_SAVE)
+    pe.evaluate("closeDlg();S.settings.onboarded=1;ui.tab='seance';renderMain()"); pe.wait_for_timeout(300)
+    check('accueil par défaut : tous les blocs d’origine sont là, dans l’ordre d’origine', pe.evaluate("""()=>{
+      const h=seanceView();const p=['Cette semaine','Volume semaine','Routines'].map(k=>h.indexOf(k));
+      return p.every(i=>i>=0)&&p[0]<p[1]&&p[1]<p[2]&&homeOrder().join()==='stats,plan,tools,recup,routines,neglect,goals,body'}"""))
+    check('masquer un bloc le retire, sans rien supprimer des données', pe.evaluate("""()=>{
+      const n=S.history.length,r=S.routines.length;S.settings.homeHide=['recup','body'];
+      const h=seanceView();const ok=!h.includes('class="card recc"')&&!h.includes('<h2>Corps</h2>');
+      return ok&&S.history.length===n&&S.routines.length===r}"""))
+    check('les blocs essentiels ne peuvent pas être masqués (routines, prochaine séance)', pe.evaluate("""()=>{
+      S.settings.homeHide=['routines','plan'];const h=seanceView();return h.includes('<h2>Routines</h2>')&&!homeHidden('routines')&&!homeHidden('plan')}"""))
+    check('réordonner : les routines peuvent passer avant les statistiques', pe.evaluate("""()=>{
+      S.settings.homeHide=[];S.settings.homeOrder=['routines','stats'];const h=seanceView();
+      return h.indexOf('<h2>Routines</h2>')<h.indexOf('Cette semaine')&&homeOrder().length===8}"""))
+    check('réglage abîmé ou venu d’une autre version : ignoré sans planter', pe.evaluate("""()=>{
+      S.settings.homeOrder=['zzz',null,'goals','goals'];S.settings.homeHide='nimporte';S.settings.kpis=['x',42];
+      try{const h=seanceView();return h.includes('<h2>Routines</h2>')&&homeOrder().length===8&&homeKpis().join()==='sem,vol'}catch(e){return false}}"""))
+    check('indicateurs favoris : on choisit les deux affichés', pe.evaluate("""()=>{
+      S.settings.homeOrder=[];S.settings.homeHide=[];S.settings.kpis=['mois','temps'];const h=seanceView();
+      return h.includes('Séances du mois')&&h.includes('Temps de la semaine')&&!h.includes('Volume semaine')}"""))
+    check('la fenêtre Personnaliser s’ouvre et se remet par défaut', pe.evaluate("""()=>{
+      ACTS['home-tg']('recup');const a=S.settings.homeHide.includes('recup');ACTS['home-mv']('routines','-1');
+      const b=!!document.querySelector('#dlg [data-act^="home-tg"]');
+      ACTS['home-reset']();closeDlg();return a&&b&&!S.settings.homeHide&&!S.settings.homeOrder&&!S.settings.kpis}"""))
+    check('thème d’accent bleu : le texte d’accent suit (plus de texte rouge sur fond sombre)', pe.evaluate("""()=>{
+      S.settings.theme='dark';S.settings.accent='bleu';applyTheme();const r=document.documentElement.style;
+      const bleu=r.getPropertyValue('--accent-text')===r.getPropertyValue('--accent')&&r.getPropertyValue('--accent-text')!=='';
+      S.settings.accent='rouge';applyTheme();return bleu&&r.getPropertyValue('--accent-text')===''}"""))
+    check('raccourci ?start=vide démarre une séance, jamais par-dessus une séance en cours', pe.evaluate("""()=>{
+      S.active=null;history.replaceState(null,'','?start=vide');startShortcut();const a=!!S.active&&!location.search;
+      const id=S.active.id||S.active.start;history.replaceState(null,'','?start=vide');startShortcut();
+      return a&&(S.active.id||S.active.start)===id}"""))
+    check('le manifeste déclare les raccourcis', pe.evaluate("""async()=>{const m=await (await fetch('manifest.webmanifest')).json();
+      return (m.shortcuts||[]).length===2&&m.shortcuts.every(s=>s.url.includes('?start='))}"""))
+    pe.close()
     b.close()
 
 SRV.terminate()
