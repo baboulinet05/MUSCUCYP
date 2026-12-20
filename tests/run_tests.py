@@ -152,7 +152,7 @@ with sync_playwright() as p:
     off.evaluate("fetch('lib/firebase/firebase-classique.js').then(r=>r.text())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.1.1' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.2' && EN && BUILTIN.length===2016"))
     check('SDK Google disponible hors ligne après un premier usage',off.evaluate("""async()=>{
       const r=await fetch('lib/firebase/firebase-classique.js');
       return r.ok && (await r.text()).includes('FBSDK')
@@ -899,6 +899,22 @@ with sync_playwright() as p:
       const l=combineData({...S,programs:[],removedItems:['programs/gone']},{...S,programs:[a]});
       const r=combineData({...S,programs:[a]},{...S,programs:[],removedItems:['programs/gone']});
       return !l.programs.some(p=>p.id==='gone')&&!r.programs.some(p=>p.id==='gone')}"""))
+    check('bouton Supprimer : le programme disparaît, ses routines et séances restent', sy.evaluate("""()=>{
+      S.routines=[{id:'rt1',name:'R1',exercises:[]}];const h=S.history.length;
+      S.programs=[PG('del1',{routineIds:['rt1']}),PG('keep1')];save();
+      ui.detail=[{kind:'pg',id:'del1'}];renderDetail();
+      const bouton=!!document.querySelector('[data-act="pg-del:del1"]');
+      pgSupprimer('del1');
+      return bouton&&!S.programs.some(p=>p.id==='del1')&&S.programs.some(p=>p.id==='keep1')
+        &&S.routines.some(r=>r.id==='rt1')&&S.history.length===h&&S.removedItems.includes('programs/del1')&&!ui.detail.length}"""))
+    check('programme supprimé : un autre appareil qui l’a encore ne le fait pas revenir', sy.evaluate("""async()=>{
+      const avant=JSON.stringify(S);
+      S.programs=[PG('zomb')];save();await fbPush();
+      pgSupprimer('zomb');await fbPush();
+      const cloud=((await fbRead()).programs||[]).some(p=>p.id==='zomb');
+      const autre=JSON.parse(avant);autre.programs=[PG('zomb')];
+      const m=combineData(S,autre);
+      return !cloud&&!m.programs.some(p=>p.id==='zomb')}"""))
     check('fusion répétable : la refaire ne change rien', sy.evaluate("""()=>{
       const l={...S,programs:[PG('a'),PG('b',{done:{'1:0':1}})]},r={...S,programs:[PG('b',{updated:5000,moved:{'2:1':7}}),PG('c')]};
       const une=combineData(l,r);return pgCles(une)===pgCles(combineData(une,r))}"""))
