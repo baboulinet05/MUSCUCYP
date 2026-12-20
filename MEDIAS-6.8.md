@@ -1,5 +1,7 @@
 # Médias des exercices en 6.8
 
+La branche part de `main` au commit `eca5f03` et reprend [les changements 6.7](https://github.com/baboulinet05/MUSCUCYP/pull/3) avant les modifications du lecteur.
+
 Le catalogue contient 2 016 exercices. Avant et après cette passe, 845 ont une animation 3D référencée et 1 171 utilisent une illustration, un schéma ou un repère textuel. Le cadre commun conserve les proportions du média. Le mannequin gris avec muscles rouges reste celui de la source lorsqu’une animation existe. Les photos et autres illustrations gardent leurs couleurs d’origine. La lecture active le MP4 sur demande. Le service worker 6.7 le conserve après le premier chargement réussi et sert les fragments hors ligne. Le téléchargement des médias existe toujours dans les réglages.
 
 ## Licences et provenance

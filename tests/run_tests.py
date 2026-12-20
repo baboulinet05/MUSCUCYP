@@ -136,6 +136,7 @@ with sync_playwright() as p:
 
     print("PWA hors ligne")
     offline = b.new_context(locale='en-US', service_workers='allow')
+    offline.add_init_script("if (!localStorage.getItem('carnet-fonte-v1')) localStorage.setItem('carnet-fonte-v1', JSON.stringify({history:[],settings:{onboarded:1}}))")
     off = offline.new_page()
     off.goto(URL)
     off.evaluate("navigator.serviceWorker.ready")
