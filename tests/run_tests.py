@@ -144,7 +144,7 @@ with sync_playwright() as p:
     off.evaluate("fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}}).then(r=>r.arrayBuffer())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='6.8' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='6.9' && EN && BUILTIN.length===2016"))
     check('lecture partielle hors ligne d’une vidéo mise en cache',off.evaluate("""async()=>{
       const r=await fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}});
       return r.status===206&&(await r.arrayBuffer()).byteLength===32
@@ -678,6 +678,56 @@ with sync_playwright() as p:
         check('une seance terminee part au cloud apres une restauration', False, 'connexion simulee impossible')
     pr.context.close()
 
+    print("Programmes sur plusieurs semaines")
+    pg = page(OLD_SAVE)
+    pg.evaluate("ui.tab='seance';renderMain()"); pg.wait_for_timeout(300)
+    cree = pg.evaluate("""(()=>{const p=pgCreer({name:'Test',weeks:8,perWeek:3,dur:60,goal:'muscle',lvl:'inter',progKind:'charge'});
+      return {id:p.id,sem:p.weeks,jours:p.days.length,routines:p.routineIds.length,total:pgTotal(p),recup:p.deload}})()""")
+    check('programme cree sur 8 semaines', cree['sem'] == 8 and cree['jours'] == 3, str(cree))
+    check('une routine par seance de la semaine', cree['routines'] == 3, str(cree['routines']))
+    check('total de seances calcule', cree['total'] == 24, str(cree['total']))
+    check('semaines de recuperation proposees', len(cree['recup']) > 0, str(cree['recup']))
+    check('avancement a zero au depart', pg.evaluate("pgAvance(pgActif())") == 0)
+
+    # cocher deux seances fait monter l'avancement, sans toucher a l'historique
+    avant_hist = pg.evaluate("S.history.length")
+    pg.evaluate("(()=>{const p=pgActif();pgCocher(p.id,'1:'+p.days[0],true);pgCocher(p.id,'1:'+p.days[1],true)})()")
+    check('avancement suit les seances cochees', pg.evaluate("pgAvance(pgActif())") == 8,
+          str(pg.evaluate("pgAvance(pgActif())")))
+    check("l'historique n'est pas touche", pg.evaluate("S.history.length") == avant_hist)
+
+    # la prochaine seance saute celles qui sont faites
+    pr = pg.evaluate("(()=>{const n=pgProchaine(pgActif());return n?{sem:n.sem,jour:n.jour,retard:!!n.enRetard}:null})()")
+    check('la prochaine seance saute les faites', pr and pr['jour'] == pg.evaluate("pgActif().days[2]"), str(pr))
+
+    # report : la date bouge, la seance reste
+    pg.evaluate("(()=>{const p=pgActif();pgReporter(p.id,'1:'+p.days[2],Date.now()+5*864e5)})()")
+    check('report : la seance est deplacee, pas supprimee',
+          pg.evaluate("(()=>{const p=pgActif();return Object.keys(p.moved).length===1 && pgTotal(p)===24})()"))
+
+    # progression : une suggestion, jamais une certitude
+    sug = pg.evaluate("(()=>{const s=pgSuggestion(pgActif(),3);return s?s.texte:null})()")
+    check('la progression propose un reperage chiffre', sug and 'kg' in sug, str(sug))
+    check('la semaine de recuperation allege', 'récupération' in (pg.evaluate(
+          "(()=>{const p=pgActif(),d=p.deload[0];const s=pgSuggestion(p,d);return s?s.texte:''})()") or ''))
+
+    # statuts
+    pg.evaluate("(()=>{const p=pgActif();pgStatut(p.id,'suspendu')})()")
+    check('suspendre libere le programme actif', pg.evaluate("pgActif()") is None)
+    pg.evaluate("(()=>{pgStatut(S.programs[0].id,'actif')})()")
+    check('reprendre remet le programme en cours', pg.evaluate("pgActif()!==null"))
+    pg.evaluate("(()=>{pgDupliquer(S.programs[0].id)})()")
+    check('dupliquer cree une copie en pause et ne touche pas l original',
+          pg.evaluate("S.programs.length===2 && S.programs[1].status==='suspendu' && Object.keys(S.programs[1].done).length===0"))
+    check('la copie a ses propres routines',
+          pg.evaluate("(()=>{const a=S.programs[0].routineIds,b=S.programs[1].routineIds;return b.every(x=>!a.includes(x))})()"))
+
+    # accueil : la prochaine seance est annoncee
+    pg.evaluate("ui.tab='seance';renderMain()"); pg.wait_for_timeout(400)
+    check('la prochaine seance du programme pilote accueil', pg.evaluate("(()=>{const n=homeNext();const p=pgActif();return !!n && p.routineIds.includes(n.routine.id)})()"))
+    check("l'avancement apparait sur accueil", pg.evaluate("!!document.querySelector('.pg-bar')"))
+    pg.context.close()
+
     print('Séance laissée ouverte')
     pg = page(OLD_SAVE)
     pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;staleShown=0;activeStale()"); pg.wait_for_timeout(300)
@@ -763,7 +813,15 @@ with sync_playwright() as p:
     for onglet in ['seance', 'historique', 'exercices', 'reglages']:
         pg.evaluate("ui.tab=%s;renderAll()" % json.dumps(onglet)); pg.wait_for_timeout(400)
         for t in pg.evaluate(FR): sales.setdefault(t, onglet)
-    for appel in ['storageFull()', 'activeStale()', 'yearStory(new Date().getFullYear())', 'notifWarn()']:
+    # un programme actif, pour que le balayage couvre aussi ces ecrans
+    pg.evaluate("pgCreer({name:'P',weeks:8,perWeek:3,dur:60,goal:'muscle',lvl:'inter',progKind:'charge'})")
+    pg.evaluate("ui.detail=[];pushDetail({kind:'pg',id:pgActif().id})"); pg.wait_for_timeout(500)
+    for t in pg.evaluate(FR): sales.setdefault(t, 'programme')
+    pg.evaluate("ui.detail=[];pushDetail({kind:'programs'})"); pg.wait_for_timeout(400)
+    for t in pg.evaluate(FR): sales.setdefault(t, 'programmes')
+    pg.evaluate("ui.detail=[];renderDetail();ui.tab='seance';renderAll()"); pg.wait_for_timeout(400)
+    for t in pg.evaluate(FR): sales.setdefault(t, 'accueil+programme')
+    for appel in ['storageFull()', 'activeStale()', 'yearStory(new Date().getFullYear())', 'notifWarn()', 'pgNewDlg()']:
         try:
             pg.evaluate("(()=>{try{%s}catch(e){}})()" % appel); pg.wait_for_timeout(450)
             for t in pg.evaluate(FR): sales.setdefault(t, appel)

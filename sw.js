@@ -1,8 +1,8 @@
 // Carnet de fonte : cache hors ligne
-const CACHE='fonte-6.8';
+const CACHE='fonte-6.9';
 const MEDIA_CACHE='fonte-media'; // photos et animations : gardées d'une version à l'autre
-const CORE=['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./lib/qrcode.js','./lib/firebase/firebase-app.js','./lib/firebase/firebase-auth.js','./lib/firebase/firebase-firestore.js','./media/logo.svg','./css/app.css?v=6.8','./js/data.js?v=6.8','./js/app.js?v=6.8'];
-CORE.push('./js/i18n-en.js?v=6.8','./media/fonts/figtree.woff',
+const CORE=['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./lib/qrcode.js','./lib/firebase/firebase-app.js','./lib/firebase/firebase-auth.js','./lib/firebase/firebase-firestore.js','./media/logo.svg','./css/app.css?v=6.9','./js/data.js?v=6.9','./js/app.js?v=6.9'];
+CORE.push('./js/i18n-en.js?v=6.9','./media/fonts/figtree.woff',
   ...['Medium','SemiBold','Bold','ExtraBold'].map(weight=>'./media/fonts/barlow-condensed-'+weight+'.woff'));
 
 async function mediaResponse(request){
