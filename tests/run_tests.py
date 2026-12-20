@@ -134,6 +134,72 @@ with sync_playwright() as p:
     check('retour à la même séance complète', pilot.evaluate("S.active.express===false && !document.querySelector('.express-actions')"))
     pilot.context.close()
 
+
+    print("Programmes personnalisés 6.9")
+    pg = page(OLD_SAVE)
+    pg.evaluate("closeDlg();pushDetail({kind:'programs'})")
+    pg.locator('[data-act=program-create]').click()
+    pg.locator('#pp-name').fill('Force fictive')
+    pg.locator('#pp-start').fill('2026-03-28')
+    pg.locator('#pp-weeks').fill('2')
+    pg.locator('#dlg [data-act="modal:0"]').click()
+    pg.locator('[data-program-day="1"]').select_option('r1')
+    pg.locator('#dlg [data-act="modal:0"]').click()
+    pg.locator('[data-program-day="3"]').select_option('r1')
+    pg.locator('#dlg [data-act="modal:0"]').click()
+    check('semaines distinctes et dates civiles autour du changement d’heure', pg.evaluate("""()=>{
+      const p=selectedProgram(), slots=programSlots(p);
+      return p.name==='Force fictive'&&p.weeks===2&&slots.map(s=>s.date).join()==='2026-03-29,2026-04-07'
+    }"""))
+    pg.locator('#detail [data-act=plan-open]').click()
+    pg.locator('#detail [data-act^="program-move:"]').first.click()
+    pg.locator('#pp-move').fill('2026-04-08')
+    pg.locator('#dlg [data-act="modal:0"]').click()
+    check('report individuel et prochaine séance recalculée', pg.evaluate("""()=>{
+      const [first,second]=programSlots(selectedProgram());
+      return first.date==='2026-04-08'&&first.original==='2026-03-29'&&second.date==='2026-04-07'&&homeNext().slot.id===second.id
+    }"""))
+    pg.locator('#detail [data-act^="program-start:"]').first.click()
+    pg.evaluate('window.started=S.active.programSlot;discardWorkout();pushDetail({kind:"plan"})')
+    check('abandon sans avancement', pg.evaluate('programSlots(selectedProgram()).every(s=>!s.done)'))
+    pg.locator('#detail [data-act^="program-start:"]').first.click()
+    pg.evaluate("""()=>{
+      Object.assign(S.active.exercises[0].sets[0],{a:'40',b:'8',done:true});
+      commit(false);closeDlg()
+    }""")
+    check('terminer une séance valide uniquement son occurrence', pg.evaluate("""()=>{
+      const [first,second]=programSlots(selectedProgram());
+      return first.id===window.started&&first.done&&!second.done&&S.history[0].programSlot===first.id
+    }"""))
+    check('export et fusion de sauvegarde 6.8 sans perte', pg.evaluate("""()=>{
+      const exported=unpack(JSON.stringify(portable(S))),old={history:[],routines:[]};
+      const mixed=combineData(old,exported);
+      const broken={...exported,programMoves:[{...exported.programMoves[0],date:'2026-02-31'}]};
+      let invalid=false;try{checkedBackup(broken)}catch{invalid=true}
+      return mixed.trainingPrograms.length===1&&mixed.programMoves.length===1&&mixed.programPick.id===selectedProgram().id&&
+        mixed.history.some(w=>w.programSlot===window.started)&&invalid
+    }"""))
+    check('reports concurrents et pause convergent entre appareils', pg.evaluate("""()=>{
+      const [move]=S.programMoves, pick=S.programPick;
+      const stale={...S,programMoves:[{...move,date:'2026-05-01',updated:move.updated-1}]};
+      const paused={...S,programPick:{id:null,updated:pick.updated+1}};
+      const a=combineData(stale,paused), b=combineData(paused,stale);
+      return a.programMoves[0].date===move.date&&b.programMoves[0].date===move.date&&a.programPick.id===null&&b.programPick.id===null
+    }"""))
+    pg.reload()
+    pg.wait_for_function('!!selectedProgram()')
+    check('rechargement conserve l’avancement et le report', pg.evaluate("""()=>{
+      const [first,second]=programSlots(selectedProgram());
+      return first.done&&!second.done&&first.date==='2026-04-08'
+    }"""))
+    check('pause restaure le planning hebdomadaire existant', pg.evaluate("""()=>{
+      S.plan={0:'r1'};
+      const id=selectedProgram().id;
+      selectProgram(null);
+      return homeNext()?.routine.id==='r1'&&S.trainingPrograms.some(p=>p.id===id)
+    }"""))
+    pg.context.close()
+
     print("PWA hors ligne")
     offline = b.new_context(locale='en-US', service_workers='allow')
     offline.add_init_script("if (!localStorage.getItem('carnet-fonte-v1')) localStorage.setItem('carnet-fonte-v1', JSON.stringify({history:[],settings:{onboarded:1}}))")
@@ -144,7 +210,7 @@ with sync_playwright() as p:
     off.evaluate("fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}}).then(r=>r.arrayBuffer())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='6.8' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='6.9' && EN && BUILTIN.length===2016"))
     check('lecture partielle hors ligne d’une vidéo mise en cache',off.evaluate("""async()=>{
       const r=await fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}});
       return r.status===206&&(await r.arrayBuffer()).byteLength===32

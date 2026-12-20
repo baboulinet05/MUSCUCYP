@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='6.8';
+const APP_VERSION='6.9';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -103,19 +103,45 @@ if(NATIVE)setTimeout(()=>{crashSetup();widgetSync();remindSync();restSync()},150
 async function askReview(){if(!NATIVE||!CP.InAppReview||S.settings.reviewAsked||S.history.length<5||MODAL)return;S.settings.reviewAsked=Date.now();save();try{await CP.InAppReview.requestReview()}catch(e){}}
 /* widget d'écran d'accueil */
 let widgetT=null;
-function widgetSync(){if(!FONTE())return;clearTimeout(widgetT);widgetT=setTimeout(()=>{try{const i=dow(Date.now()),rid=(S.plan||{})[i],R=rid&&S.routines.find(r=>r.id===rid);
-  const wk=monday(Date.now()),n=S.history.filter(w=>w.start>=wk).length,g=S.settings.weekGoal,doneToday=S.history.some(w=>dayKey(w.start)===dayKey(Date.now())),st=weekStreaks().cur;
+function widgetSync(){if(!FONTE())return;clearTimeout(widgetT);widgetT=setTimeout(()=>{try{const program=selectedProgram(),R=planToday();
+  const wk=monday(Date.now()),n=S.history.filter(w=>w.start>=wk).length,g=S.settings.weekGoal,doneToday=program?!R&&programSlots(program).some(s=>s.done&&s.date===dayKey()):S.history.some(w=>dayKey(w.start)===dayKey(Date.now())),st=weekStreaks().cur;
   const title=S.active?'Séance en cours':doneToday?'Séance faite ✔':R?R.name:'Repos';
   const line1=S.active?(S.active.name||'Séance'):R?`${R.exercises.length} exercice${R.exercises.length>1?'s':''} · ${n}${g?' / '+g:''} séance${(g||n)>1?'s':''} cette semaine`:`${n}${g?' / '+g:''} séance${(g||n)>1?'s':''} cette semaine`;
   CP.Fonte.widget({title:TR(title),line1:TR(line1),line2:TR(st?`🔥 ${st} semaine${st>1?'s':''} d'affilée`:'')})}catch(e){}},800)}
 /* rappels d'entraînement : notification les jours du planning */
-async function remindSync(){if(!NATIVE||!CP.LocalNotifications)return;const LN=CP.LocalNotifications,R=S.settings.remind||{};
-  try{await LN.cancel({notifications:[0,1,2,3,4,5,6].map(i=>({id:100+i}))})}catch(e){}
+
+let remindQueue=Promise.resolve(),remindSignature='';
+function remindProgramSync(){
+  if(!NATIVE||!CP.LocalNotifications)return;
+  const program=selectedProgram();
+  const slots=program?programSlots(program):[];
+  const signature=JSON.stringify([program?.id,slots.map(s=>[s.id,s.date,s.done,s.routine?.name,s.routine?.exercises.length])]);
+  if(signature!==remindSignature){remindSignature=signature;remindSync()}
+}
+function remindSync(){remindQueue=remindQueue.then(scheduleReminders,scheduleReminders)}
+async function scheduleReminders(){if(!NATIVE||!CP.LocalNotifications)return;const LN=CP.LocalNotifications,R=S.settings.remind||{};
+  try{await LN.cancel({notifications:Array.from({length:37},(_,i)=>({id:100+i}))})}catch(e){}
   if(!R.on)return;try{await LN.createChannel({id:'rappels',name:'Rappels d\'entraînement',description:'Les jours prévus dans ton planning',importance:3})}catch(e){}
   const [h,m]=(R.at||'18:00').split(':').map(Number),N=[];
-  for(let i=0;i<7;i++){const rid=(S.plan||{})[i],r=rid&&S.routines.find(x=>x.id===rid);if(!r)continue;
-    N.push({id:100+i,title:EN?`${r.name} today 💪`:`${r.name} aujourd'hui 💪`,body:EN?`${r.exercises.length} exercises planned. Let's go?`:`${r.exercises.length} exercices au programme. On y va ?`,channelId:'rappels',schedule:{on:{weekday:((i+1)%7)+1,hour:h,minute:m},allowWhileIdle:true}})}
-  if(N.length)try{await LN.schedule({notifications:N})}catch(e){}}
+  const notification=(id,r,schedule)=>({id,title:EN?r.name+' today 💪':r.name+' aujourd’hui 💪',
+    body:EN?r.exercises.length+" exercises planned. Let's go?":r.exercises.length+' exercices au programme. On y va ?',
+    channelId:'rappels',schedule:{...schedule,allowWhileIdle:true}});
+  const program=selectedProgram();
+  if(program){
+    const future=programSlots(program).filter(s=>!s.done&&s.routine).map(s=>{
+      const at=programDate(s.date);at.setHours(h,m,0,0);
+      return {at,routine:s.routine}
+    }).filter(s=>s.at.getTime()>Date.now()).sort((a,b)=>a.at-b.at).slice(0,30);
+    future.forEach(({at,routine},i)=>N.push(notification(107+i,routine,{at})))
+  }else{
+    for(let i=0;i<7;i++){
+      const rid=(S.plan||{})[i],r=rid&&S.routines.find(x=>x.id===rid);
+      if(r)N.push(notification(100+i,r,{on:{weekday:((i+1)%7)+1,hour:h,minute:m}}))
+    }
+  }
+  if(N.length)try{await LN.schedule({notifications:N})}catch(e){}
+}
+
 const VIBS={tap:15,heavy:45,end:[200,100,200],pr:[60,40,60,40,160]};
 function vib(t){try{if(FONTE()){CP.Fonte.haptic({type:t});return}if(navigator.vibrate)navigator.vibrate(VIBS[t]||15)}catch(e){}}
 /* minuteur de repos natif : compte à rebours sur l'écran verrouillé, boutons +30 s / Passer */
@@ -139,7 +165,7 @@ function exampleRoutines(){
   ];
 }
 const defaultSettings=()=>({deloadUntil:0,deloadLast:0,deloadSnooze:0,onboarded:0,profile:null,fbUid:'',fbEmail:'',fbName:'',lbFb:false,accent:'rouge',lastReport:'',lbGist:'',lbName:'',showRare:false,mediaOffline:0,theme:'auto',gistId:'',ghLogin:'',lastSync:0,rest:90,sound:true,weekGoal:0,suggest:true,repLo:8,repHi:12,savedAt:0,lastExport:0,backupSnooze:0,syncFail:0,syncErr:'',syncNag:0});
-const defaultState=()=>({v:1,settings:defaultSettings(),fav:[],friends:[],plan:{},vids:{},custom:[],routines:exampleRoutines(),history:[],active:null,body:[],goals:{},measures:[]});
+const defaultState=()=>({v:1,settings:defaultSettings(),fav:[],friends:[],plan:{},trainingPrograms:[],programMoves:[],programPick:null,vids:{},custom:[],routines:exampleRoutines(),history:[],active:null,body:[],goals:{},measures:[]});
 function load(){let r=null;try{r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(d&&Array.isArray(d.history))return{...defaultState(),...d,settings:{...defaultSettings(),...(d.settings||{})}}}}catch(e){}
   if(r)try{localStorage.setItem(KEY+'-illisible-'+Date.now(),r)}catch(e){}return null}
 let S=load()||defaultState();
@@ -158,7 +184,7 @@ function save(sync=true){trackEdits();if(sync&&S.active)S.active.last=Date.now()
   const txt=JSON.stringify(S);
   try{localStorage.setItem(KEY,txt);storageOK=true}catch(e){storageOK=false;try{storageFull()}catch(e2){}}
   idbWrite(txt,S.settings.savedAt);
-  try{if(typeof widgetSync==='function')widgetSync()}catch(e){}try{if(sync&&typeof cloudDirty==='function')cloudDirty()}catch(e){}try{openSync()}catch(e){}}
+  try{if(typeof widgetSync==='function')widgetSync();remindProgramSync()}catch(e){}try{if(sync&&typeof cloudDirty==='function')cloudDirty()}catch(e){}try{openSync()}catch(e){}}
 
 /* Le stockage du navigateur est plafonné (environ 5 Mo). On prévient avant la saturation :
    une fois la limite atteinte, plus aucune séance ne peut être enregistrée. */
@@ -538,6 +564,10 @@ function renderResume(){const r=$('#resume');
 function platesHTML(){return`<div class="plates" aria-hidden="true"><i style="height:34px;background:var(--fail)"></i><i style="height:30px;background:var(--drop)"></i><i style="height:26px;background:var(--warm)"></i><i style="height:22px;background:var(--done-ink)"></i></div>`}
 
 function homeNext(){
+  if(selectedProgram()){
+    const slot=programNext();
+    return slot?{routine:slot.routine,day:programDateLabel(slot.date),slot}:null
+  }
   const now=new Date(),today=dow(now);
   for(let offset=0;offset<=7;offset++){
     const id=(S.plan||{})[(today+offset)%7],routine=S.routines.find(r=>r.id===id);
@@ -552,7 +582,7 @@ function homeHero(){
   return `<section class="home-hero" aria-labelledby="home-next"><p class="eyebrow">${active?TR("En cours"):TR("Prochaine séance")}</p>
     <h2 id="home-next">${esc(active?.name||next?.routine.name||TR("À toi de jouer"))}</h2>
     ${next&&!active?`<p>${esc(next.day)} · ${next.routine.exercises.length} ${TR("exercices")}</p>`:""}
-    <div class="btnrow"><button class="btn btn-primary" data-act="${active?"resume":next?"start-routine:"+esc(next.routine.id):"start-empty"}">${icon("play")}${active?"Reprendre":next?"Démarrer":"Démarrer une séance vide"}</button>
+    <div class="btnrow"><button class="btn btn-primary" data-act="${active?"resume":next?(next.slot?programAction(next.slot):"start-routine:"+esc(next.routine.id)):"start-empty"}">${icon("play")}${active?"Reprendre":next?"Démarrer":"Démarrer une séance vide"}</button>
     <button class="btn btn-soft" data-act="plan-open">${icon("cal")}Planning</button></div></section>`
 }
 function seanceView(){
@@ -568,7 +598,7 @@ function seanceView(){
   ${syncLate()?`<div class="bkp" data-sync-late="1"><p><b>Sauvegarde en ligne en retard</b>Rien n'est parti sur ton compte Google depuis <b>${syncLate()} jours</b>. ${S.settings.syncErr?esc(S.settings.syncErr)+' ':''}Tes séances ne sont que sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="sync-retry">Réessayer</button><button class="btn btn-soft sm" data-act="sync-later">Plus tard</button></div></div>`:''}
   ${backupDue()?`<div class="bkp"><p><b>Sauvegarde tes données</b>${S.settings.lastExport?`Dernier export il y a ${Math.floor((Date.now()-S.settings.lastExport)/864e5)} jours.`:'Tu n\'as encore jamais exporté.'} Tout est stocké sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="export">Exporter</button><button class="btn btn-soft sm" data-act="bkp-later">Plus tard</button></div></div>`:''}
   ${!S.active&&homeNext()?`<button class="btn btn-soft block" data-act="start-empty">${icon('plus')}Démarrer une séance vide</button>`:''}
-  ${planCardHTML()||nextHTML()}
+  ${programCardHTML()||planCardHTML()||nextHTML()}
   ${S.active?'':`<div class="btnrow two"><button class="btn btn-soft" data-act="wu-start">${icon('flame')}Échauffement</button><button class="btn btn-soft" data-act="gen-open">${icon('zap')}Générer</button></div>`}
   ${deloadCardHTML()}
   ${recCardHTML()}
@@ -764,11 +794,12 @@ function newEx(id){const W=ui.edMode==='workout';const prev=W?prevSets(id):[];
   return{uid:uid(),exId:id,rest:S.settings.rest,note:'',sets:base.map(b=>W?{t:b.t,a:'',b:'',done:false,ta:'',tb:''}:{t:b.t,a:'',b:''})}}
 
 function lastExNote(id){for(const w of S.history){const e=w.exercises.find(e=>e.exId===id&&e.note);if(e)return e.note.length>70?e.note.slice(0,68)+'…':e.note;if(w.exercises.some(e=>e.exId===id))return''}return''}
-function startFrom(tpl,routineId){
+function startFrom(tpl,routineId,programSlot){
   const pw=S.history.find(w=>(routineId&&w.routineId===routineId)||w.name===tpl.name);
   S.active={id:uid(),name:tpl.name||defaultName(),start:Date.now(),routineId:routineId||null,rest:null,note:'',prevNote:pw&&pw.note||'',
     exercises:(tpl.exercises||[]).map(e=>({uid:uid(),exId:e.exId,ss:e.ss||null,rest:e.rest??S.settings.rest,note:'',
       sets:(e.sets&&e.sets.length?e.sets:[{t:'n'}]).map(s=>({t:s.t||'n',a:'',b:'',done:false,ta:s.a!==''&&s.a!=null&&+s.a?fmt(s.a):'',tb:s.b!==''&&s.b!=null&&+s.b?fmt(s.b):''}))}))};
+  if(programSlot)S.active.programSlot=programSlot;
   ui.edMode='workout';ui.editorOpen=true;ui.detail=[];ui.picker=null;save();renderAll();wake(true);askNotif()}
 function ensureNoActive(fn){if(!S.active)return fn();
   openDlg({title:'Séance déjà en cours',html:`<p class="dtext">« ${esc(S.active.name)} » est toujours ouverte.</p>`,buttons:[{label:'Reprendre la séance',kind:'primary',fn:()=>ACTS.resume()},{label:'Abandonner et démarrer',kind:'danger',fn:()=>{S.active=null;fn()}},{label:'Annuler',kind:'soft'}]})}
@@ -784,6 +815,7 @@ function commit(includeFilled){const A=S.active;
     if(sets.length)rec.exercises.push({exId:e.exId,ss:e.ss||null,rest:e.rest,note:(e.note||'').trim(),sets})}
   ssClean(rec);
   if(!rec.exercises.length){discardWorkout();flash('Aucune série valide : séance non enregistrée');return}
+  if(A.programSlot)rec.programSlot=A.programSlot;
   rec.goalsHit=Object.keys(S.goals||{}).filter(id=>rec.exercises.some(e=>e.exId===id)&&bestFor(id)<S.goals[id].v);
   rec.prs=computePRs(rec);S.history.unshift(rec);S.history.sort((a,b)=>b.start-a.start);rec.goalsHit=rec.goalsHit.filter(id=>bestFor(id)>=S.goals[id].v);
   S.active=null;ui.editorOpen=false;ui.picker=null;save();wake(false);ui.tab='historique';renderAll();summaryDlg(rec);checkBadges();restSync();widgetSync();setTimeout(askReview,4000);setTimeout(bkDaily,1500);setTimeout(lbPublish,2000);syncNow()}
@@ -1049,7 +1081,7 @@ function applyImport(txt){let d;try{d=JSON.parse(txt)}catch(e){return flash('Ce 
       <p class="dtext"><b>Remplacer</b> efface tes données actuelles au profit de celles-ci.</p>`,
     buttons:[
       {label:'Fusionner',kind:'primary',fn:async()=>{if(!await checkpoint('fusion'))return;mergeImport(d)}},
-      {label:'Remplacer',kind:'danger',fn:async()=>{if(!await checkpoint('import'))return;S={...defaultState(),...d,...restoredState(d),settings:localSettings(d),active:S.active||d.active};rebuildIndex();save();ui.tab='historique';renderAll();flash('Sauvegarde importée')}},
+      {label:'Remplacer',kind:'danger',fn:async()=>{if(!await checkpoint('import'))return;S={...defaultState(),...d,...mergeProgramData(S,d),...restoredState(d),settings:localSettings(d),active:S.active||d.active};rebuildIndex();save();ui.tab='historique';renderAll();flash('Sauvegarde importée')}},
       {label:'Annuler',kind:'soft'}]})}
 
 /* Fusion de deux sauvegardes. Rien n'est jamais supprimé : on ajoute ce qui manque,
@@ -1061,7 +1093,7 @@ function mergeImport(d){
     for(const x of (inc||[])) if(x&&x[k]!=null&&!m.has(x[k])){m.set(x[k],x);n++}
     return[[...m.values()],n]};
   let add={};
-  Object.assign(S,restoredState(d,true));
+  Object.assign(S,restoredState(d,true),mergeProgramData(S,d));
   [S.history,add.h]=ajout(S.history,d.history,'id');
   S.history.sort((a,b)=>b.start-a.start);
   const before=S.routines.length;
@@ -1085,6 +1117,15 @@ function mergeImport(d){
 
 /* ================= Actions ================= */
 const ACTS={
+  'program-create'(){if(S.routines.length)programCreate()},
+  'program-select'(id){if((S.trainingPrograms||[]).some(p=>p.id===id)){selectProgram(id);pushDetail({kind:'plan'})}},
+  'program-pause'(){selectProgram(null)},
+  'program-move'(id){changeProgramDate(id)},
+  'program-start'(id){
+    if(!selectedProgram())return;
+    const slot=programSlots(selectedProgram()).find(s=>s.id===id&&!s.done&&s.routine);
+    if(slot)ensureNoActive(()=>startFrom(slot.routine,slot.routine.id,slot.id))
+  },
   'anim-play'(){playExerciseAnimation()},
   'gym-manage'(){gymManage()},
   'gym-edit'(id){gymEdit(id)},
@@ -1434,7 +1475,7 @@ function genShow(o,W){if(!W.exercises.length)return openDlg({title:'Aucun exerci
 /* ================= Planning de la semaine ================= */
 const DAYS=['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
 const dow=t=>(new Date(t).getDay()+6)%7;
-function planToday(){const id=(S.plan||{})[dow(Date.now())];return id&&S.routines.find(r=>r.id===id)||null}
+function planToday(){if(selectedProgram())return programNext(true)?.routine||null;const id=(S.plan||{})[dow(Date.now())];return id&&S.routines.find(r=>r.id===id)||null}
 function doneOn(d){const a=new Date(d);a.setHours(0,0,0,0);const b=a.getTime()+864e5;return S.history.filter(w=>w.start>=a.getTime()&&w.start<b)}
 function planCardHTML(){if(S.active)return'';const P=S.plan||{};const has=Object.values(P).some(Boolean);if(!has)return'';const wk=monday(Date.now()),today=dow(Date.now());
   const strip=DAYS.map((d,i)=>{const t=wk+i*864e5,r=S.routines.find(r=>r.id===P[i]),done=doneOn(t).length,past=i<today;
@@ -1443,9 +1484,173 @@ function planCardHTML(){if(S.active)return'';const P=S.plan||{};const has=Object
   return`<section class="card planc"><div class="sec-in"><b class="sth">Ma semaine</b><button class="btn-ghost" data-act="plan-open">Modifier</button></div><div class="pstrip">${strip}</div>
   ${r&&!doneToday?`<div class="mini"><span class="k">Aujourd'hui</span><span class="v">${esc(r.name)}</span><span class="s">${r.exercises.length} exercice${r.exercises.length>1?'s':''}</span></div><button class="btn btn-primary block" data-act="start-routine:${r.id}">${icon('play')}Démarrer</button>`
    :doneToday?`<p class="okline">${icon('check')}Séance du jour faite</p>`:`<p class="dtext" style="font-size:14px">Jour de repos.${(()=>{for(let k=1;k<7;k++){const i=(today+k)%7,rr=S.routines.find(r=>r.id===P[i]);if(rr)return` Prochaine : <b>${esc(rr.name)}</b> ${k===1?'demain':DAYS[i].toLowerCase()}.`}return''})()}</p>`}</section>`}
-function planHTML(){const P=S.plan||{};
+
+function programDate(value){
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+  const date=new Date(value+'T12:00:00');
+  return dayKey(date)===value?date:null
+}
+function programDay(start,offset){
+  const date=programDate(start);
+  date.setDate(date.getDate()+offset);
+  return dayKey(date)
+}
+function mergeProgramData(local,remote){
+  const merge=(a=[],b=[])=>{
+    const rows=new Map();
+    for(const entry of [...(a||[]),...(b||[])]){
+      const previous=rows.get(entry.id);
+      if(!previous||newer(entry,previous))rows.set(entry.id,entry)
+    }
+    return [...rows.values()].sort((a,b)=>a.id.localeCompare(b.id))
+  };
+  const newer=(a,b)=>(a.updated||0)>(b.updated||0)||
+    (a.updated||0)===(b.updated||0)&&JSON.stringify(a)>JSON.stringify(b);
+  const a=local.programPick,b=remote.programPick;
+  return {trainingPrograms:merge(local.trainingPrograms,remote.trainingPrograms),
+    programMoves:merge(local.programMoves,remote.programMoves),
+    programPick:a&&(!b||newer(a,b))?a:b||null}
+}
+function checkedPrograms(d){
+  const array=(list,valid)=>list==null||Array.isArray(list)&&list.every(item=>record(item)&&valid(item))&&
+    new Set(list.map(item=>item.id)).size===list.length;
+  const updated=x=>Number.isSafeInteger(x)&&x>=0;
+  return array(d.trainingPrograms,p=>safeId(p.id)&&typeof p.name==='string'&&p.name.length<=100&&
+    programDate(p.start)&&Number.isInteger(p.weeks)&&p.weeks>=1&&p.weeks<=12&&Array.isArray(p.days)&&
+    p.days.length===p.weeks*7&&p.days.some(Boolean)&&p.days.every(id=>id===null||safeId(id)))&&
+    array(d.programMoves,m=>safeId(m.id)&&programDate(m.date)&&updated(m.updated))&&
+    (d.programPick==null||record(d.programPick)&&(d.programPick.id===null||safeId(d.programPick.id))&&updated(d.programPick.updated))
+}
+function selectedProgram(){return (S.trainingPrograms||[]).find(p=>p.id===S.programPick?.id)}
+function programSlots(program){
+  const done=new Set(S.history.map(w=>w.programSlot));
+  const moves=new Map((S.programMoves||[]).map(m=>[m.id,m.date]));
+  const routines=new Map(S.routines.map(r=>[r.id,r]));
+  return program.days.flatMap((rid,index)=>{
+    if(!rid)return [];
+    const id=program.id+'-'+index,original=programDay(program.start,index);
+    return [{id,index,original,date:moves.get(id)||original,routine:routines.get(rid),done:done.has(id)}]
+  })
+}
+function programNext(todayOnly=false){
+  const program=selectedProgram();
+  if(!program)return null;
+  const today=dayKey();
+  return programSlots(program).filter(s=>!s.done&&s.routine&&(!todayOnly||s.date===today))
+    .sort((a,b)=>a.date.localeCompare(b.date)||a.index-b.index)[0]||null
+}
+const programDateLabel=date=>cap(programDate(date).toLocaleDateString(EN?'en-GB':'fr-FR',{weekday:'short',day:'numeric',month:'short',year:'numeric'}));
+const programAction=slot=>'program-start:'+esc(slot.id);
+function selectProgram(id){
+  S.programPick={id,updated:Math.max(Date.now(),(S.programPick?.updated||0)+1)};
+  save();renderAll()
+}
+function programCreate(){
+  const start=programDay(dayKey(),(7-dow(Date.now()))%7);
+  openDlg({title:'Nouveau programme',html:
+    '<label class="fld"><span>Nom du programme</span><input id="pp-name" maxlength="100" autofocus></label>'+
+    '<label class="fld"><span>Premier jour</span><input id="pp-start" type="date" value="'+start+'"></label>'+
+    '<label class="fld"><span>Nombre de semaines (1 à 12)</span><input id="pp-weeks" type="number" min="1" max="12" value="4"></label>'+
+    '<p class="derr" id="pp-error" role="alert" hidden></p>',
+    buttons:[{label:'Planifier les séances',kind:'primary',fn:()=>{
+      const name=$('#pp-name').value.trim(),date=$('#pp-start').value,weeks=$('#pp-weeks').valueAsNumber;
+      if(!name||!programDate(date)||!Number.isInteger(weeks)||weeks<1||weeks>12||!programDate(programDay(date,weeks*7-1))){
+        const error=$('#pp-error');error.textContent=TR('Indique un nom, une date et une durée de 1 à 12 semaines.');error.hidden=false;
+        return false
+      }
+      programWeek({id:uid(),name,start:date,weeks,days:Array(weeks*7).fill(null)},0);return false
+    }},{label:'Annuler',kind:'soft'}]})
+}
+function programWeek(draft,week){
+  const offset=week*7;
+  const options=S.routines.map(r=>[r.id,esc(r.name)]);
+  const fields=Array.from({length:7},(_,i)=>'<label class="fld"><span>'+programDateLabel(programDay(draft.start,offset+i))+'</span>'+
+    '<select data-program-day="'+i+'"><option value="">'+TR('Repos')+'</option>'+
+    options.map(([id,name])=>'<option value="'+esc(id)+'" '+(draft.days[offset+i]===id?'selected':'')+'>'+name+'</option>').join('')+'</select></label>').join('');
+  const read=()=>document.querySelectorAll('#dlg [data-program-day]').forEach(field=>{
+    draft.days[offset+Number(field.dataset.programDay)]=field.value||null
+  });
+  const last=week===draft.weeks-1;
+  const finish=()=>{
+    if(!draft.days.some(Boolean)){const error=$('#pp-error');error.textContent=TR('Sélectionne au moins une routine.');error.hidden=false;return false}
+    S.trainingPrograms=[...(S.trainingPrograms||[]),draft];selectProgram(draft.id)
+  };
+  const buttons=[{label:last?'Enregistrer et activer':'Semaine suivante',kind:'primary',fn:()=>{
+    read();if(last)return finish();
+    programWeek(draft,week+1);return false
+  }}];
+  if(!last)buttons.push({label:'Répéter cette semaine jusqu’à la fin',kind:'soft',fn:()=>{
+    read();
+    for(let i=offset+7;i<draft.days.length;i++)draft.days[i]=draft.days[offset+i%7];
+    return finish()
+  }});
+  if(week)buttons.push({label:'Semaine précédente',kind:'soft',fn:()=>{read();programWeek(draft,week-1);return false}});
+  buttons.push({label:'Annuler',kind:'soft'});
+  openDlg({title:TR('Semaine')+' '+(week+1)+' / '+draft.weeks,html:fields+'<p class="derr" id="pp-error" role="alert" hidden></p>',buttons})
+}
+function changeProgramDate(id){
+  const program=selectedProgram();
+  if(!program)return;
+  const slot=programSlots(program).find(s=>s.id===id&&!s.done);
+  if(!slot)return;
+  openDlg({title:'Reporter la séance',html:'<label class="fld"><span>Nouvelle date</span><input id="pp-move" type="date" autofocus value="'+slot.date+'"></label><p class="derr" id="pp-error" role="alert" hidden></p>',
+    buttons:[{label:'Enregistrer',kind:'primary',fn:()=>{
+      const date=$('#pp-move').value;
+      if(!programDate(date)){const error=$('#pp-error');error.textContent=TR('Choisis une date valide.');error.hidden=false;return false}
+      if(date===slot.date)return;
+      const moves=S.programMoves||[],old=moves.find(m=>m.id===id);
+      S.programMoves=[...moves.filter(m=>m.id!==id),{id,date,updated:Math.max(Date.now(),(old?.updated||0)+1)}];
+      save();renderAll()
+    }},{label:'Annuler',kind:'soft'}]})
+}
+function programProgressHTML(program){
+  const slots=programSlots(program),count=slots.filter(s=>s.done).length;
+  return '<p class="dtext">'+count+' / '+slots.length+' '+TR('séances terminées')+'</p>'+
+    '<progress aria-label="'+esc(TR('Avancement'))+'" value="'+count+'" max="'+slots.length+'" style="width:100%;accent-color:var(--accent)"></progress>'
+}
+function programPlanningHTML(program){
+  const slots=programSlots(program),today=dayKey(),nextWeek=Math.floor((programNext()?.index??-7)/7);
+  return '<section class="card prog"><h3>'+esc(program.name)+'</h3>'+programProgressHTML(program)+
+    Array.from({length:program.weeks},(_,week)=>'<details '+(slots.some(s=>Math.floor(s.index/7)===week&&!s.done&&s.date<=today)||nextWeek===week?'open':'')+'>'+
+      '<summary>'+TR('Semaine')+' '+(week+1)+'</summary>'+
+      (slots.filter(s=>Math.floor(s.index/7)===week).map(s=>{
+        const status=s.done?'Terminée':s.date<today?'En retard':s.date!==s.original?'Reportée':'Planifiée';
+        return '<div class="pg-r"><b>'+esc(s.routine?.name||TR('Routine supprimée'))+'</b><span>'+
+          programDateLabel(s.date)+' · '+TR(status)+(s.date!==s.original?' · '+TR('Prévue le')+' '+programDateLabel(s.original):'')+'</span>'+
+          (!s.done?'<div class="btnrow">'+(s.routine?'<button class="btn btn-soft" data-act="'+programAction(s)+'">'+TR('Démarrer')+'</button>':'')+
+          '<button class="btn btn-soft" data-act="program-move:'+esc(s.id)+'">'+TR('Reporter')+'</button></div>':'')+'</div>'
+      }).join('')||'<p class="dtext">'+TR('Repos')+'</p>')+'</details>').join('')+
+    '<button class="btn-ghost" data-act="program-pause">'+TR('Mettre en pause')+'</button>'+'</section>'
+}
+function customProgramsHTML(){
+  const current=selectedProgram();
+  return '<h3>'+TR('Mes programmes')+'</h3>'+
+    (S.routines.length?'<button class="btn btn-primary" data-act="program-create">'+icon('plus')+TR('Créer un programme')+'</button>':
+    '<p class="dtext">'+TR('Ajoute une routine pour créer un programme.')+'</p>')+
+    (S.trainingPrograms||[]).map(p=>'<section class="card prog"><h3>'+esc(p.name)+'</h3><p class="dtext">'+p.weeks+' '+TR('semaines')+' · '+programDateLabel(p.start)+'</p>'+
+      programProgressHTML(p)+(current?.id===p.id?'<button class="btn btn-soft" data-act="plan-open">'+TR('Voir le planning')+'</button>':
+      '<button class="btn btn-soft" data-act="program-select:'+esc(p.id)+'">'+TR('Activer le programme')+'</button>')+'</section>').join('')
+}
+function programCardHTML(){
+  const program=selectedProgram();
+  if(!program||S.active)return '';
+  const next=programNext();
+  const load=fatigue();
+  const recovering=next&&next.date<=dayKey()?Array.from(new Set(next.routine.exercises.map(e=>ex(e.exId).muscle)))
+    .filter(m=>recState(load[m]||0)!=='ok'):[];
+  return '<section class="card prog"><h3>'+esc(program.name)+'</h3>'+programProgressHTML(program)+
+    (next?'<p class="dtext">'+esc(next.routine.name)+' · '+programDateLabel(next.date)+'</p><button class="btn btn-primary block" data-act="'+programAction(next)+'">'+icon('play')+TR('Démarrer')+'</button>':'')+
+    (recovering.length?'<button class="btn-ghost" data-act="rec-open">'+TR('En récupération')+' · '+esc(recovering.map(TR).join(', '))+'</button>':'')+
+    '<button class="btn-ghost" data-act="plan-open">'+TR('Voir le planning')+'</button></section>'
+}
+
+function planHTML(){const P=S.plan||{},program=selectedProgram();
   return`<div class="sheet-head"><button class="btn-ghost" data-act="d-close">${icon('chev-down')}Fermer</button><div class="sh-title">Planning</div><span style="width:70px"></span></div>
-  <div class="sheet-body"><div class="wrapx dwrap"><p class="dtext">Choisis la routine de chaque jour. La séance du jour s'affiche en haut de l'accueil.</p>
+  <div class="sheet-body"><div class="wrapx dwrap">
+  ${program?programPlanningHTML(program):''}
+  <button class="btn btn-soft" data-act="programs">${TR('Mes programmes')}</button>
+  <h3>${TR('Planning hebdomadaire')}</h3>
+  <p class="dtext">${program?TR('Le planning hebdomadaire reprend quand le programme est en pause.'):"Choisis la routine de chaque jour. La séance du jour s'affiche en haut de l'accueil."}</p>
   ${S.routines.length?DAYS.map((d,i)=>`<div class="setrow"><span>${d}</span><select class="sel" data-f="plan:${i}"><option value="">Repos</option>${S.routines.map(r=>`<option value="${r.id}" ${P[i]===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select></div>`).join('')
    :'<div class="empty"><b>Pas encore de routine</b>Crée d\'abord une routine, ou génère une séance et enregistre-la.</div>'}
   ${Object.values(P).some(Boolean)?'<button class="btn-ghost danger" data-act="plan-clear" style="align-self:flex-start">Vider le planning</button>':''}</div></div>`}
@@ -1514,7 +1719,7 @@ function warmGo(d){if(!WU)return;WU.i+=d;if(WU.i<0)WU.i=0;if(WU.i>=WU.moves.leng
 function warmDraw(){const c=$('#wu-left'),r=$('#wu-ring');if(!WU||!c)return;const m=WU.moves[WU.i];c.textContent=WU.left;if(r)r.style.strokeDashoffset=String(289*(1-WU.left/m.sec))}
 function warmHTML(){if(!WU)return'';const head=`<div class="sheet-head"><button class="btn-ghost" data-act="wu-close">${icon('chev-down')}Fermer</button><div class="sh-title">Échauffement</div><span style="width:70px"></span></div>`;
   if(WU.done)return head+`<div class="sheet-body"><div class="wrapx dwrap"><div class="empty">${icon('check')}<b>Échauffement terminé</b>Fais ensuite 1 ou 2 séries légères du premier exercice avant les séries de travail.</div>
-    ${S.active?`<button class="btn btn-primary block" data-act="wu-close">${icon('play')}Retour à la séance</button>`:planToday()&&!doneOn(Date.now()).length?`<button class="btn btn-primary block" data-act="start-routine:${planToday().id}">${icon('play')}Démarrer ${esc(planToday().name)}</button>`:''}</div></div>`;
+    ${S.active?`<button class="btn btn-primary block" data-act="wu-close">${icon('play')}Retour à la séance</button>`:planToday()&&(selectedProgram()||!doneOn(Date.now()).length)?`<button class="btn btn-primary block" data-act="${selectedProgram()?programAction(programNext(true)):'start-routine:'+esc(planToday().id)}">${icon('play')}Démarrer ${esc(planToday().name)}</button>`:''}</div></div>`;
   const m=WU.moves[WU.i],nx=WU.moves[WU.i+1],X=m.id&&EXI[m.id]?ex(m.id):null,tot=WU.moves.reduce((a,x)=>a+x.sec,0);
   return head+`<div class="sheet-body"><div class="wrapx dwrap wu">
     <p class="eyebrow">${esc(WU.title)} · ${Math.round(tot/60)} min · ${esc(WU.zone)}</p>
@@ -1744,14 +1949,14 @@ function checkedBackup(d){
   const workout=x=>item(x)&&(x.parents===undefined||Array.isArray(x.parents)&&x.parents.every(safeId))&&
     (x.revision===undefined||safeId(x.revision))&&Array.isArray(x.exercises)&&x.exercises.every(e=>record(e)&&safeId(e.exId)&&Array.isArray(e.sets)&&e.sets.every(record));
   if(!record(d)||!Array.isArray(d.history)||!Array.isArray(d.routines)||
-    !d.history.every(w=>workout(w)&&Number.isFinite(w.start))||
+    !checkedPrograms(d)||!d.history.every(w=>workout(w)&&Number.isFinite(w.start)&&(w.programSlot==null||safeId(w.programSlot)))||
     !d.routines.every(workout)||new Set(d.routines.map(r=>r.id)).size!==d.routines.length||
     (d.workoutEpochs!=null&&(!Array.isArray(d.workoutEpochs)||!d.workoutEpochs.every(p=>Array.isArray(p)&&p.length===2&&safeId(p[0])&&Number.isSafeInteger(p[1])&&p[1]>=0)))||new Set(d.history.map(w=>w.id)).size!==d.history.length||
     ['custom','body','measures','friends'].some(k=>d[k]!=null&&(!Array.isArray(d[k])||!d[k].every(item)))||
     (d.custom||[]).some(x=>typeof x.name!=='string')||
     ['deletedWorkouts','fav','removedItems'].some(k=>d[k]!=null&&(!Array.isArray(d[k])||!d[k].every(safeId)))||
     (d.badges!=null&&!Array.isArray(d.badges))||
-    (d.active!=null&&(!record(d.active)||!Array.isArray(d.active.exercises)||!d.active.exercises.every(e=>record(e)&&safeId(e.exId)&&Array.isArray(e.sets)&&e.sets.every(record))))||
+    (d.active!=null&&(!record(d.active)||(d.active.programSlot!=null&&!safeId(d.active.programSlot))||!Array.isArray(d.active.exercises)||!d.active.exercises.every(e=>record(e)&&safeId(e.exId)&&Array.isArray(e.sets)&&e.sets.every(record))))||
     ['settings','plan','goals','vids'].some(k=>d[k]!=null&&!record(d[k])))throw new Error('Sauvegarde incomplète ou illisible.');
   return d
 }
@@ -1783,7 +1988,7 @@ async function readSnapshot(tx,path,meta){
   return d
 }
 function combineData(local,remote){
-  const combined={...local,...mergeSessions(local,remote)};
+  const combined={...local,...mergeSessions(local,remote),...mergeProgramData(local,remote)};
   const deleted=new Set([...(local.removedItems||[]),...(remote.removedItems||[])]);
   const removedRoutines=new Set([...deleted].filter(k=>k.startsWith('routines/')).map(k=>k.slice(9)));
   combined.routines=mergeVersions(remote.routines||[],local.routines||[],removedRoutines,true);
@@ -1868,8 +2073,8 @@ async function fbPush(manual){
     if(before!==JSON.stringify(S)){fbPending=true;return false}
     const changed=JSON.stringify(result.data)!==before;
     if(changed){
-      const {history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures}=result.data;
-      Object.assign(S,{history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures});
+      const {history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures,trainingPrograms,programMoves,programPick}=result.data;
+      Object.assign(S,{history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures,trainingPrograms,programMoves,programPick});
       rememberVersions()
     }
     delete S.restoreRequests;
@@ -2005,7 +2210,7 @@ async function restoreDlg(){openDlg({title:'Revenir en arrière',html:'<p class=
     ${L.length?`<p class="bk-h">Sur ce téléphone</p>${L.map(x=>row(x,'l')).join('')}`:'<p class="dtext">Pas encore de copie sur ce téléphone : la première sera faite aujourd\'hui.</p>'}
     ${C.length?`<p class="bk-h">Sur ton compte Google</p>${C.map(x=>row(x,'c')).join('')}`:''}`;renderDialog()}
 async function bkRestore(src,k){try{const owner=S.settings.fbUid;const d=src==='c'?await fbBackupRead(k):JSON.parse((await bkGet(k)).data);checkedBackup(d);if(!await checkpoint('restauration')||owner!==S.settings.fbUid||(src==='c'&&!fbOn()))return;
-    S={...defaultState(),...d,...restoredState(d),active:S.active||d.active||null,settings:localSettings(d)};
+    S={...defaultState(),...d,...mergeProgramData(S,d),...restoredState(d),active:S.active||d.active||null,settings:localSettings(d)};
     rebuildIndex();save();ui.editorOpen=false;ui.picker=null;ui.detail=[];renderAll();flash('Données restaurées')}
   catch(e){openDlg({title:'Restauration impossible',html:`<p class="dtext">${esc(e&&e.message||'Copie illisible')}</p>`,buttons:[{label:'OK',kind:'primary'}]})}}
 
@@ -2650,7 +2855,8 @@ const PROGRAMS=[
  {name:'Poids du corps',desc:'Sans matériel, juste une barre de traction.',r:[['Poids du corps',[['Pompes',4],['Tractions pronation',4],['Squat poids du corps',4],['Dips',3],['Fentes marchées poids du corps',3],['Planche (gainage)',3],['Relevés de genoux suspendu',3]]]]}];
 function progRoutines(P){return P.r.map(([n,L])=>({id:uid(),name:n,prog:P.name,exercises:L.map(([e,k])=>({exId:slugify(e),rest:S.settings.rest,sets:Array.from({length:k},()=>({t:'n',a:'',b:''}))})).filter(e=>EXI[e.exId])}))}
 function programsHTML(){return`<div class="sheet-head"><button class="btn-ghost" data-act="d-close">${icon('chev-down')}Fermer</button><div class="sh-title">Programmes</div><span style="width:70px"></span></div>
-  <div class="sheet-body"><div class="wrapx dwrap"><p class="dtext">Ajoute un programme : ses séances deviennent des routines que tu peux modifier.</p>
+  <div class="sheet-body"><div class="wrapx dwrap">${customProgramsHTML()}
+  <h3>${TR('Modèles de programmes')}</h3><p class="dtext">Ajoute un programme : ses séances deviennent des routines que tu peux modifier.</p>
   ${PROGRAMS.map((P,i)=>`<section class="card prog"><div class="rc-top"><h3>${esc(P.name)}</h3><span class="tag">${P.r.length} séance${P.r.length>1?'s':''}</span></div><p class="dtext">${esc(P.desc)}</p>
   ${P.r.map(([n,L])=>`<div class="pg-r"><b>${esc(n)}</b><span>${esc(L.map(x=>x[0]).join(' · '))}</span></div>`).join('')}
   <button class="btn btn-primary block" data-act="prog-add:${i}">${icon('plus')}Ajouter ${P.r.length>1?'ces '+P.r.length+' routines':'cette routine'}</button></section>`).join('')}
