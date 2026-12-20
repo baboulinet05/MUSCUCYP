@@ -5,7 +5,7 @@ quand tu modifies `index.html`, tu recopies et tu recompiles (voir « Mettre à 
 
 ## Ce qui est déjà prêt
 
-- Le projet Android : identifiant `fr.carnetdefonte.app`, cible Android 16 (API 36), version 7.5.1.
+- Le projet Android : identifiant `fr.carnetdefonte.app`, cible Android 16 (API 36), version 7.5.2.
 
 Pour tester une version avant publication, récupère l'APK produit par le workflow Android de la branche concernée dans GitHub Actions. L'envoi au Play Store est réservé au workflow sur `main`, et il dépose toujours un brouillon : la mise en production reste un geste manuel dans la Play Console.
 - L'icône, l'écran de démarrage et l'icône de notification.
