@@ -648,3 +648,38 @@ body.st-on{overflow:hidden}
 .pg-seance.ok .ck span{color:var(--muted);text-decoration:line-through}
 .pg-seance.late .pg-j{color:var(--accent)}
 .pg-j{font-size:.76rem;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Tableau de bord de progression */
+.tb-bar{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.tb-bar::-webkit-scrollbar{display:none}
+.tb-per{flex:0 0 auto;border:1px solid var(--line);background:var(--surface);color:var(--muted);
+  border-radius:999px;padding:7px 14px;font:inherit;font-size:.82rem;font-weight:600;min-height:38px;cursor:pointer}
+.tb-per.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.tb-bar.sm .tb-per{font-size:.78rem;padding:6px 12px;min-height:34px}
+.tb-dates{display:flex;gap:8px}.tb-dates .fld{flex:1}
+.tb-c{margin-bottom:12px}
+.tb-grille{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (max-width:360px){.tb-grille{grid-template-columns:repeat(2,1fr)}}
+.tb-tuile{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tb-tuile .k{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.tb-tuile .v{font-size:1.18rem;font-weight:700;font-variant-numeric:tabular-nums}
+.tb-d{font-size:.74rem;font-weight:650;color:var(--muted)}
+.tb-d.up{color:var(--ok,#3FB96B)}.tb-d.down{color:var(--accent)}
+.tb-note{font-size:.76rem;margin-top:8px}
+.tb-m{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:.85rem}
+.tb-m>span{flex:0 0 32%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb-m>b{flex:0 0 40px;text-align:right;font-variant-numeric:tabular-nums}
+.tb-mb{flex:1;height:7px;border-radius:4px;background:var(--raised);overflow:hidden}
+.tb-mb i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.tb-tab{width:100%;border-collapse:collapse;font-size:.85rem}
+.tb-tab td{padding:6px 0;border-top:1px solid var(--line)}
+.tb-tab td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tb-stag{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 0;border-top:1px solid var(--line)}
+.tb-stag b{flex:1 0 100%}
+.tb-stag .s{flex:1;font-size:.78rem;color:var(--muted)}
+.tb-bilan{white-space:pre-wrap;font:inherit;font-size:.86rem;background:var(--raised);
+  border-radius:12px;padding:12px;margin:0 0 10px;color:var(--fg)}
+.bodymap .tb-m0{fill:var(--raised)}
+.bodymap .tb-m1{fill:color-mix(in srgb,var(--accent) 28%,var(--raised))}
+.bodymap .tb-m2{fill:color-mix(in srgb,var(--accent) 60%,var(--raised))}
+.bodymap .tb-m3{fill:var(--accent)}

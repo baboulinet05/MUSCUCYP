@@ -144,7 +144,7 @@ with sync_playwright() as p:
     off.evaluate("fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}}).then(r=>r.arrayBuffer())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='6.9' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.0' && EN && BUILTIN.length===2016"))
     check('lecture partielle hors ligne d’une vidéo mise en cache',off.evaluate("""async()=>{
       const r=await fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}});
       return r.status===206&&(await r.arrayBuffer()).byteLength===32
@@ -728,6 +728,50 @@ with sync_playwright() as p:
     check("l'avancement apparait sur accueil", pg.evaluate("!!document.querySelector('.pg-bar')"))
     pg.context.close()
 
+    print("Tableau de bord de progression")
+    tb = page(OLD_SAVE)
+    tb.evaluate("ui.detail=[];pushDetail({kind:'tb'})"); tb.wait_for_timeout(700)
+    check('le tableau de bord s ouvre', tb.evaluate("!!document.querySelector('.tb')"))
+    check('les six mesures sont la', tb.evaluate("document.querySelectorAll('.tb-tuile').length") == 6)
+    check('la carte anatomique est reutilisee', tb.evaluate("!!document.querySelector('.tb svg.bodymap')"))
+    check('la regularite est affichee', tb.evaluate("!!document.querySelector('.tb .pg-bar')"))
+
+    # les periodes changent vraiment les chiffres
+    mois = tb.evaluate("(()=>{const b=tbBornes('mois');return tbMesures(tbSeances(b.de,b.a)).n})()")
+    annee = tb.evaluate("(()=>{const b=tbBornes('annee');return tbMesures(tbSeances(b.de,b.a)).n})()")
+    check('une periode plus longue couvre plus de seances', annee >= mois, '%s vs %s' % (annee, mois))
+    for k in ['semaine', 'trimestre', 'annee']:
+        tb.evaluate("tbEtat().per=%s;renderDetail()" % json.dumps(k)); tb.wait_for_timeout(350)
+        check('periode %s : rendu sans erreur' % k, tb.evaluate("!!document.querySelector('.tb')"))
+
+    # periode personnalisee : des chaines de date, pas des horodatages
+    bornes = tb.evaluate("""(()=>{const b=tbBornes('perso',{de:'2026-01-01',a:'2026-03-31'});
+      return {j:b.jours, ok:b.de>0 && b.a>b.de}})()""")
+    check('periode personnalisee comprise', bornes['ok'] and 88 <= bornes['j'] <= 91, str(bornes))
+    check('periode personnalisee vide : repli sans planter',
+          tb.evaluate("(()=>{const b=tbBornes('perso',{de:'',a:''});return b.jours>0})()"))
+
+    # comparaison : pas de pourcentage quand la periode precedente est vide
+    check('aucune variation inventee sans periode precedente', tb.evaluate("tbEcart(10,0)") is None)
+    check('variation calculee quand il y a de quoi comparer', tb.evaluate("tbEcart(150,100)") == 50)
+
+    # volume par muscle et export
+    check('le volume est reparti par muscle',
+          tb.evaluate("(()=>{const b=tbBornes('annee');return Object.keys(tbParMuscle(tbSeances(b.de,b.a))).length>0})()"))
+    csv = tb.evaluate("(()=>{const b=tbBornes('annee');return tbCSV(b.de,b.a)})()") or ''
+    check('export CSV avec en-tete et lignes', csv.startswith('date;seance;exercice') and len(csv.splitlines()) > 1,
+          str(len(csv.splitlines())))
+    bilan = tb.evaluate("tbBilan('mois',null)") or ''
+    check('le bilan tient en quelques lignes', 2 <= len(bilan.splitlines()) <= 6, str(len(bilan.splitlines())))
+
+    # les estimations restent des pistes, jamais des certitudes
+    tb.evaluate("tbEtat().per='annee';renderDetail()"); tb.wait_for_timeout(400)
+    txt = tb.evaluate("document.querySelector('.tb')?.textContent") or ''
+    if 'À surveiller' in txt:
+        check('les stagnations sont presentees comme des pistes', 'pistes' in txt and 'rien n’est modifié tout seul' in txt)
+    check('aucune erreur JS sur le tableau de bord', tb.evaluate("!!document.querySelector('.tb-bilan')"))
+    tb.context.close()
+
     print('Séance laissée ouverte')
     pg = page(OLD_SAVE)
     pg.evaluate("closeDlg();startFrom(S.routines[0],'r1');ui.editorOpen=false;MODAL=null;staleShown=0;activeStale()"); pg.wait_for_timeout(300)
@@ -817,6 +861,10 @@ with sync_playwright() as p:
     pg.evaluate("pgCreer({name:'P',weeks:8,perWeek:3,dur:60,goal:'muscle',lvl:'inter',progKind:'charge'})")
     pg.evaluate("ui.detail=[];pushDetail({kind:'pg',id:pgActif().id})"); pg.wait_for_timeout(500)
     for t in pg.evaluate(FR): sales.setdefault(t, 'programme')
+    pg.evaluate("ui.detail=[];pushDetail({kind:'tb'})"); pg.wait_for_timeout(600)
+    for t in pg.evaluate(FR): sales.setdefault(t, 'tableau de bord')
+    pg.evaluate("tbEtat().per='perso';renderDetail()"); pg.wait_for_timeout(350)
+    for t in pg.evaluate(FR): sales.setdefault(t, 'tableau de bord perso')
     pg.evaluate("ui.detail=[];pushDetail({kind:'programs'})"); pg.wait_for_timeout(400)
     for t in pg.evaluate(FR): sales.setdefault(t, 'programmes')
     pg.evaluate("ui.detail=[];renderDetail();ui.tab='seance';renderAll()"); pg.wait_for_timeout(400)

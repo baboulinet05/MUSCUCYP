@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='6.9';
+const APP_VERSION='7.0';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -837,7 +837,7 @@ function pushDetail(d){ui.detail.push(d);renderDetail();renderRestBar()}
 function renderDetail(){const el=$('#detail');const d=ui.detail[ui.detail.length-1];
   if(!d){el.hidden=true;el.innerHTML='';return}
   if(d.kind==='w'&&!S.history.some(w=>w.id===d.id)){ui.detail.pop();return renderDetail()}
-  el.hidden=false;el.innerHTML=d.kind==='ex'?exDetailHTML(d.id):d.kind==='body'?bodyDetailHTML():d.kind==='meas'?measDetailHTML(d.id):d.kind==='records'?recordsHTML():d.kind==='programs'?programsHTML():d.kind==='pg'?pgDetailHTML(d.id):d.kind==='month'?monthHTML(d.id):d.kind==='year'?yearHTML(d.id):d.kind==='onb'?onbHTML():d.kind==='warm'?warmHTML():d.kind==='rec'?recHTML():d.kind==='plan'?planHTML():d.kind==='badges'?badgesHTML():d.kind==='lb'?lbHTML():wDetailHTML(d.id);el.querySelector('.sheet-body').scrollTop=0}
+  el.hidden=false;el.innerHTML=d.kind==='ex'?exDetailHTML(d.id):d.kind==='body'?bodyDetailHTML():d.kind==='meas'?measDetailHTML(d.id):d.kind==='records'?recordsHTML():d.kind==='programs'?programsHTML():d.kind==='pg'?pgDetailHTML(d.id):d.kind==='tb'?tbHTML():d.kind==='month'?monthHTML(d.id):d.kind==='year'?yearHTML(d.id):d.kind==='onb'?onbHTML():d.kind==='warm'?warmHTML():d.kind==='rec'?recHTML():d.kind==='plan'?planHTML():d.kind==='badges'?badgesHTML():d.kind==='lb'?lbHTML():wDetailHTML(d.id);el.querySelector('.sheet-body').scrollTop=0}
 function slines(sets,type){let n=0;return`<div class="slist">${sets.map(s=>{const l=s.t==='n'?String(++n):s.t==='w'?'É':s.t==='d'?'D':'F';return`<div class="sline"><span class="l ${s.t}">${l}</span><span>${esc(setStr(s,type))}${s.rir!=null?` <em class="rir">RIR ${s.rir}</em>`:''}</span><span class="e">${type==='w'&&s.t!=='w'&&s.a&&s.b?'1RM ~'+Math.round(e1rm(s.a,s.b)):''}</span></div>`}).join('')}</div>`}
 /* Tendance et projection.
  *
@@ -1227,6 +1227,18 @@ const ACTS={
   'dl-stop'(){S.settings.deloadUntil=0;save();renderMain()},'dl-later'(){S.settings.deloadSnooze=Date.now()+14*864e5;save();renderMain()},
   'rec-open'(){pushDetail({kind:'rec'})},'badges-open'(){pushDetail({kind:'badges'})},'plan-open'(){pushDetail({kind:'plan'})},
   'plan-clear'(){S.plan={};save();renderDetail();renderMain()},
+  'tb-open'(){pushDetail({kind:'tb'})},
+  'tb-per'(k){tbEtat().per=k;renderDetail()},
+  'tb-quoi'(k){tbEtat().quoi=k;renderDetail()},
+  'tb-share'(){const E=tbEtat(),t=tbBilan(E.per,E.perso);
+    if(navigator.share)navigator.share({text:t}).catch(()=>{});
+    else if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>flash('Bilan copié')).catch(()=>flash('Copie impossible'));
+    else flash('Partage indisponible')},
+  'tb-csv'(){const E=tbEtat(),b=tbBornes(E.per,E.perso);
+    const blob=new Blob(['\ufeff'+tbCSV(b.de,b.a)],{type:'text/csv;charset=utf-8'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+    a.download='carnet-de-fonte-'+new Date().toISOString().slice(0,10)+'.csv';
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);flash('Export CSV')},
   'pg-open'(){const p=pgActif();if(p)pushDetail({kind:'pg',id:p.id});else pushDetail({kind:'programs'})},
   'pg-new'(){pgNewDlg()},
   'pg-detail'(id){pushDetail({kind:'pg',id})},
@@ -1277,6 +1289,7 @@ document.addEventListener('change',e=>{const el=e.target,f=el.dataset&&el.datase
   else if(f==='replo'){S.settings.repLo=+el.value;if(S.settings.repHi<=S.settings.repLo)S.settings.repHi=S.settings.repLo+2;save();renderMain()}
   else if(f==='rephi'){S.settings.repHi=+el.value;if(S.settings.repLo>=S.settings.repHi)S.settings.repLo=Math.max(1,S.settings.repHi-2);save();renderMain()}
   else if(f==='theme'){S.settings.theme=el.value;save();applyTheme()}
+  else if(f==='tb-de'||f==='tb-a'){const E=tbEtat();E.perso[f==='tb-de'?'de':'a']=el.value;renderDetail()}
   else if(f&&f.startsWith('pg-done:')){const[,id,sem,j]=f.split(':');pgCocher(id,sem+':'+j,el.checked);renderDetail();renderMain()}
   else if(f&&f.startsWith('pg-kind:')){const p=pgListe().find(x=>x.id===f.slice(8));if(p){p.prog=Object.assign({},p.prog,{kind:el.value});save();renderDetail();renderMain()}}
   else if(f&&f.startsWith('pg-step:')){const p=pgListe().find(x=>x.id===f.slice(8));if(p){p.prog=Object.assign({},p.prog,{step:num(el.value)||0});save();renderMain()}}
@@ -1351,11 +1364,227 @@ function statsHTML(){const H=S.history;if(!H.length)return'';const vol=H.reduce(
   const data=months.map((d,i)=>{const e=new Date(d.getFullYear(),d.getMonth()+1,1).getTime();const L=H.filter(w=>w.start>=d.getTime()&&w.start<e);return{d,n:L.length,v:L.reduce((a,w)=>a+wVolume(w),0)}});
   const mx=Math.max(1,...data.map(x=>x.v)),Wd=330,Hd=120,top=18,bot=20,step=(Wd-10)/6,bw=Math.min(34,step-12);
   const bars=data.map((x,i)=>{const h=x.v?Math.max(4,x.v/mx*(Hd-top-bot)):3;const X0=5+i*step+(step-bw)/2,y=Hd-bot-h;return`<rect x="${X0.toFixed(1)}" y="${y.toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="5" class="${i===5?'b-on':'b-off'}"/>${x.n?`<text x="${(X0+bw/2).toFixed(1)}" y="${(y-5).toFixed(1)}" text-anchor="middle" class="tv">${x.n}</text>`:''}<text x="${(X0+bw/2).toFixed(1)}" y="${Hd-5}" text-anchor="middle" class="tx">${esc(x.d.toLocaleDateString(LOC,{month:'short'}))}</text>`}).join('');
-  return`<section class="card stats"><div class="sec-in"><b class="sth">Statistiques</b><span class="s">depuis le ${fmtShort(H[H.length-1].start)} ${new Date(H[H.length-1].start).getFullYear()}</span></div>
+  return`<section class="card stats"><div class="sec-in"><b class="sth">Statistiques</b><button class="btn-ghost" data-act="tb-open">Tableau de bord</button></div>
   <div class="stg"><div><span class="k">Séances</span><span class="v">${H.length}</span></div><div><span class="k">Volume total</span><span class="v">${vol>=1e5?fmt(Math.round(vol/100)/10)+' t':fmtVol(vol)}</span></div><div><span class="k">Temps total</span><span class="v">${Math.round(dur/36e5)} h</span></div>
   <div><span class="k">Semaines d'affilée</span><span class="v">${st.cur}</span></div><div><span class="k">Record d'affilée</span><span class="v">${st.best} sem.</span></div><div><span class="k">Moyenne / sem.</span><span class="v">${fmt(Math.round(H.length/Math.max(1,(Date.now()-H[H.length-1].start)/(7*864e5))*10)/10)}</span></div></div>
   <span class="k">Volume par mois (nombre de séances au-dessus)</span><svg class="chart" viewBox="0 0 ${Wd} ${Hd}" role="img" aria-label="Volume par mois sur 6 mois">${bars}</svg></section>`}
 
+
+
+/* ================= Tableau de bord : periodes et agregats =================
+   Rien n'est recalcule a partir de zero : on s'appuie sur wVolume, bestFor, plateauFor,
+   trendOf, weekStreaks et bodySVG, deja en place. Ici on ne fait que decouper le temps
+   et agreger. Les estimations restent presentees comme des reperes, jamais comme des
+   certitudes : c'est une regle de l'appli, pas un detail de redaction. */
+const TB_PER = {
+  semaine:   {nom: 'Semaine',     jours: 7},
+  mois:      {nom: 'Mois',        jours: 30},
+  trimestre: {nom: 'Trimestre',   jours: 91},
+  annee:     {nom: 'Année',       jours: 365},
+  perso:     {nom: 'Personnalisée', jours: 0}
+};
+
+/* Bornes de la periode courante et de la precedente, pour la comparaison. */
+function tbBornes(cle, perso) {
+  const fin = Date.now();
+  if (cle === 'perso' && perso && perso.de && perso.a) {
+    /* les champs date rendent « AAAA-MM-JJ » : on convertit ici, l'interface garde le texte */
+    const de = new Date(perso.de + 'T00:00:00').getTime();
+    const a = new Date(perso.a + 'T00:00:00').getTime() + 864e5 - 1;
+    if (!(de > 0) || !(a > de)) return tbBornes('mois');
+    const d = Math.max(864e5, a - de);
+    return {de, a, avDe: de - d, avA: de - 1, jours: Math.round(d / 864e5)};
+  }
+  /* « personnalisee » sans dates valides n'a pas de duree : on retombe sur le mois
+     plutot que de calculer une periode vide. */
+  const j = (cle === 'perso' ? TB_PER.mois : (TB_PER[cle] || TB_PER.mois)).jours, d = j * 864e5;
+  return {de: fin - d, a: fin, avDe: fin - 2 * d, avA: fin - d - 1, jours: j};
+}
+const tbSeances = (de, a) => S.history.filter(w => w.start >= de && w.start <= a);
+
+/* Les trois mesures suivies : volume, repetitions, charge maximale. */
+function tbMesures(L) {
+  let vol = 0, reps = 0, top = 0, series = 0, duree = 0;
+  for (const w of L) {
+    vol += wVolume(w); duree += (w.end - w.start);
+    for (const e of w.exercises) for (const x of e.sets) {
+      series++;
+      if (x.t !== 'w') reps += (+x.b || 0);
+      top = Math.max(top, +x.a || 0);
+    }
+  }
+  return {n: L.length, vol, reps, top, series, duree};
+}
+
+/* Une variation n'a de sens que si la periode precedente existe vraiment. */
+function tbEcart(ap, av) {
+  if (!av) return null;
+  return Math.round((ap - av) / av * 100);
+}
+
+/* Volume par groupe musculaire : sert au tableau et a la carte anatomique. */
+function tbParMuscle(L) {
+  const m = {};
+  for (const w of L) for (const e of w.exercises) {
+    const X = ex(e.exId); if (!X) continue;
+    let v = 0;
+    for (const x of e.sets) v += (+x.a || 0) * (+x.b || 0) || (+x.b || 0);
+    m[X.muscle] = (m[X.muscle] || 0) + v;
+  }
+  return m;
+}
+
+/* Regularite : combien de semaines de la periode ont au moins une seance. */
+function tbRegularite(de, a) {
+  const sem = new Set(tbSeances(de, a).map(w => monday(w.start)));
+  const total = Math.max(1, Math.round((a - de) / (7 * 864e5)));
+  return {faites: sem.size, total, pct: Math.min(100, Math.round(sem.size / total * 100))};
+}
+
+/* Serie temporelle pour les graphiques : un point par semaine ou par mois. */
+function tbSerie(de, a, quoi) {
+  const jours = (a - de) / 864e5, parMois = jours > 120;
+  const pts = [], curseur = new Date(de);
+  if (parMois) curseur.setDate(1);
+  let t = parMois ? curseur.getTime() : monday(de);
+  while (t <= a) {
+    const suiv = parMois ? new Date(new Date(t).getFullYear(), new Date(t).getMonth() + 1, 1).getTime() : t + 7 * 864e5;
+    const M = tbMesures(tbSeances(t, Math.min(suiv - 1, a)));
+    pts.push({t, v: quoi === 'reps' ? M.reps : quoi === 'charge' ? M.top : M.vol,
+      l: parMois ? new Date(t).toLocaleDateString(LOC, {month: 'short'}) : fmtShort(t)});
+    t = suiv;
+  }
+  return pts;
+}
+
+/* Stagnations : on reutilise plateauFor, applique aux exercices vraiment pratiques.
+   Le message explique sur quoi il se fonde et ce qu'on peut faire — rien d'automatique. */
+function tbStagnations(limite) {
+  const vus = {}, out = [];
+  for (const w of S.history.slice(0, 60)) for (const e of w.exercises) vus[e.exId] = (vus[e.exId] || 0) + 1;
+  for (const id of Object.keys(vus)) {
+    if (vus[id] < 4) continue;
+    const pl = plateauFor(id); if (!pl) continue;
+    const X = ex(id); if (!X) continue;
+    out.push({id, nom: X.name, n: pl.n, dl: pl.dl});
+  }
+  out.sort((a, b) => b.n - a.n);
+  return out.slice(0, limite || 4);
+}
+
+/* Bilan partageable : un texte court, sans jargon, que l'utilisateur relit avant d'envoyer. */
+function tbBilan(cle, perso) {
+  const b = tbBornes(cle, perso), M = tbMesures(tbSeances(b.de, b.a)), A = tbMesures(tbSeances(b.avDe, b.avA));
+  const e = tbEcart(M.vol, A.vol), r = tbRegularite(b.de, b.a);
+  const L = [`Carnet de fonte · ${TB_PER[cle] ? TB_PER[cle].nom.toLowerCase() : 'période'}`,
+    `${M.n} séance${M.n > 1 ? 's' : ''} · ${fmtVol(M.vol)} soulevés · ${M.series} séries`];
+  if (e !== null) L.push(`Volume ${e >= 0 ? '+' : ''}${e} % par rapport à la période précédente`);
+  L.push(`Régularité : ${r.faites} semaine${r.faites > 1 ? 's' : ''} sur ${r.total}`);
+  const P = (S.history.filter(w => w.start >= b.de).flatMap(w => w.prs || [])).length;
+  if (P) L.push(`${P} record${P > 1 ? 's' : ''} personnel${P > 1 ? 's' : ''}`);
+  return L.join('\n');
+}
+
+/* Export : un CSV lisible dans un tableur, a cote de l'export JSON complet deja present. */
+function tbCSV(de, a) {
+  const L = [['date', 'seance', 'exercice', 'muscle', 'serie', 'charge_kg', 'repetitions', 'volume'].join(';')];
+  for (const w of tbSeances(de, a).slice().reverse()) {
+    const d = new Date(w.start).toISOString().slice(0, 10);
+    for (const e of w.exercises) {
+      const X = ex(e.exId);
+      e.sets.forEach((x, i) => L.push([d, (w.name || '').replace(/[;\n]/g, ' '),
+        (X ? X.name : e.exId).replace(/[;\n]/g, ' '), X ? X.muscle : '', i + 1,
+        (+x.a || 0), (+x.b || 0), ((+x.a || 0) * (+x.b || 0)) || 0].join(';')));
+    }
+  }
+  return L.join('\n');
+}
+
+
+/* ================= Tableau de bord ================= */
+function tbEtat() {
+  ui.tb = ui.tb || {per: 'mois', quoi: 'volume', cmp: true, perso: {de: '', a: ''}};
+  return ui.tb;
+}
+function tbTuile(k, v, ecart, suffixe) {
+  const fl = ecart === null || ecart === undefined ? '' :
+    `<span class="tb-d ${ecart > 0 ? 'up' : ecart < 0 ? 'down' : ''}">${ecart > 0 ? '+' : ''}${ecart} %</span>`;
+  return `<div class="tb-tuile"><span class="k">${k}</span><span class="v">${v}${suffixe || ''}</span>${fl}</div>`;
+}
+function tbChartHTML(pts, unite) {
+  if (pts.length < 2) return `<p class="dtext" style="font-size:14px">Deux périodes au moins sont nécessaires pour tracer une courbe.</p>`;
+  return chartSVG(pts.map(x => ({t: x.t, v: x.v})), unite);
+}
+/* Carte anatomique des muscles travailles : on reutilise bodySVG en lui passant une
+   classe calculee sur le volume de la periode plutot que sur la fatigue. */
+function tbCorpsHTML(parMuscle) {
+  const mx = Math.max(1, ...Object.values(parMuscle));
+  const cls = m => {const v = parMuscle[m] || 0; return v <= 0 ? 'tb-m0' : v / mx > .66 ? 'tb-m3' : v / mx > .33 ? 'tb-m2' : 'tb-m1';};
+  return bodySVG(parMuscle, cls);
+}
+function tbHTML() {
+  const E = tbEtat(), b = tbBornes(E.per, E.perso);
+  const L = tbSeances(b.de, b.a), A = tbSeances(b.avDe, b.avA);
+  const M = tbMesures(L), P = tbMesures(A);
+  const reg = tbRegularite(b.de, b.a), parM = tbParMuscle(L);
+  const muscles = Object.entries(parM).sort((x, y) => y[1] - x[1]);
+  const totalM = muscles.reduce((a, x) => a + x[1], 0) || 1;
+  const stag = tbStagnations(4);
+  const objs = Object.keys(S.goals || {});
+  const prs = L.flatMap(w => (w.prs || []).map(r => ({w, r})));
+  const corps = (S.body || []).filter(x => x.t >= b.de && x.t <= b.a).sort((x, y) => x.t - y.t);
+
+  const perBoutons = Object.entries(TB_PER).map(([k, v]) =>
+    `<button class="tb-per ${E.per === k ? 'on' : ''}" data-act="tb-per:${k}">${v.nom}</button>`).join('');
+  const quoiBoutons = [['volume', 'Volume'], ['reps', 'Répétitions'], ['charge', 'Charge max']].map(([k, l]) =>
+    `<button class="tb-per ${E.quoi === k ? 'on' : ''}" data-act="tb-quoi:${k}">${l}</button>`).join('');
+
+  return `<div class="sheet-head"><button class="btn-ghost" data-act="d-close">${icon('chev-down')}Fermer</button><div class="sh-title">Progression</div><span style="width:70px"></span></div>
+  <div class="sheet-body"><div class="wrapx dwrap tb">
+    <div class="tb-bar" role="group" aria-label="Période">${perBoutons}</div>
+    ${E.per === 'perso' ? `<div class="tb-dates"><label class="fld"><span>Du</span><input type="date" data-f="tb-de" value="${esc(E.perso.de || '')}"></label><label class="fld"><span>Au</span><input type="date" data-f="tb-a" value="${esc(E.perso.a || '')}"></label></div>` : ''}
+
+    ${L.length ? `<section class="card tb-c"><div class="tb-grille">
+      ${tbTuile('Séances', M.n, tbEcart(M.n, P.n))}
+      ${tbTuile('Volume', fmtVol(M.vol), tbEcart(M.vol, P.vol))}
+      ${tbTuile('Séries', M.series, tbEcart(M.series, P.series))}
+      ${tbTuile('Répétitions', fmtNum(M.reps), tbEcart(M.reps, P.reps))}
+      ${tbTuile('Charge max', fmt(M.top), tbEcart(M.top, P.top), ' kg')}
+      ${tbTuile('Temps', Math.round(M.duree / 36e5), null, ' h')}</div>
+      <p class="dtext tb-note">Comparé à la période précédente${A.length ? '' : ' — aucune séance sur celle-ci, la comparaison n’est donc pas affichée'}.</p></section>
+
+    <section class="card tb-c"><div class="sec-in"><b class="sth">Progression</b></div>
+      <div class="tb-bar sm">${quoiBoutons}</div>
+      ${tbChartHTML(tbSerie(b.de, b.a, E.quoi), E.quoi === 'charge' ? 'kg' : E.quoi === 'reps' ? 'répétitions' : 'kg soulevés')}</section>
+
+    <section class="card tb-c"><div class="sec-in"><b class="sth">Muscles travaillés</b><span class="s">${muscles.length} groupe${muscles.length > 1 ? 's' : ''}</span></div>
+      ${tbCorpsHTML(parM)}
+      ${muscles.slice(0, 8).map(([m, v]) => `<div class="tb-m"><span>${esc(m)}</span><div class="tb-mb"><i style="width:${Math.round(v / totalM * 100)}%"></i></div><b>${Math.round(v / totalM * 100)} %</b></div>`).join('')}</section>
+
+    <section class="card tb-c"><div class="sec-in"><b class="sth">Régularité</b></div>
+      <div class="pg-bar"><i style="width:${reg.pct}%"></i></div>
+      <span class="pg-pct">${reg.faites} semaine${reg.faites > 1 ? 's' : ''} avec séance sur ${reg.total}</span></section>
+
+    ${prs.length ? `<section class="card tb-c"><div class="sec-in"><b class="sth">Records de la période</b><span class="s">${prs.length}</span></div>
+      <table class="tb-tab"><tbody>${prs.slice(0, 10).map(({w, r}) => {const X = ex(r.exId); return `<tr><td>${esc(X ? X.name : r.exId)}</td><td class="num">${esc(setStr({a: r.a, b: r.b}, X ? X.type : 'w'))}</td><td class="num muted">${fmtShort(w.start)}</td></tr>`}).join('')}</tbody></table>
+      <button class="btn-ghost" data-act="records">Tous mes records</button></section>` : ''}
+
+    ${objs.length ? `<section class="card tb-c"><div class="sec-in"><b class="sth">Mes objectifs</b></div>${objs.map(id => goalBar(id)).join('')}</section>` : ''}
+
+    ${corps.length > 1 ? `<section class="card tb-c"><div class="sec-in"><b class="sth">Poids corporel</b></div>
+      ${chartSVG(corps.map(x => ({t: x.t, v: x.kg})), 'kg')}</section>` : ''}
+
+    ${stag.length ? `<section class="card tb-c"><div class="sec-in"><b class="sth">À surveiller</b></div>
+      <p class="dtext">Ces exercices n’ont pas progressé depuis plusieurs séances. Ce ne sont que des pistes : à toi de juger, rien n’est modifié tout seul.</p>
+      ${stag.map(x => `<div class="tb-stag"><b>${esc(x.nom)}</b><span class="s">Aucun record depuis ${x.n} séances${x.dl ? ` · tu pourrais redescendre vers ${fmt(x.dl)} kg puis remonter` : ' · essaie une répétition de plus, ou plus de repos'}</span>
+        <button class="btn-ghost sm" data-act="ex:${esc(x.id)}">Ouvrir</button></div>`).join('')}</section>` : ''}
+
+    <section class="card tb-c"><div class="sec-in"><b class="sth">Bilan</b></div>
+      <pre class="tb-bilan">${esc(tbBilan(E.per, E.perso))}</pre>
+      <div class="btnrow"><button class="btn btn-primary" data-act="tb-share">${icon('share')}Partager</button><button class="btn btn-soft" data-act="tb-csv">Exporter en CSV</button></div></section>`
+    : `<section class="card tb-c"><p class="dtext">Aucune séance sur cette période.</p></section>`}
+  </div></div>`;
+}
 
 /* ================= Récupération musculaire =================
    Chaque série de travail charge le muscle principal ; la charge redescend linéairement sur 72 h. */
