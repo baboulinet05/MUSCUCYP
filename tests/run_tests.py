@@ -144,7 +144,7 @@ with sync_playwright() as p:
     off.evaluate("fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}}).then(r=>r.arrayBuffer())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.0' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.0.1' && EN && BUILTIN.length===2016"))
     check('lecture partielle hors ligne d’une vidéo mise en cache',off.evaluate("""async()=>{
       const r=await fetch('media/anim/pompe-archer.mp4',{headers:{Range:'bytes=0-31'}});
       return r.status===206&&(await r.arrayBuffer()).byteLength===32
@@ -771,6 +771,112 @@ with sync_playwright() as p:
         check('les stagnations sont presentees comme des pistes', 'pistes' in txt and 'rien n’est modifié tout seul' in txt)
     check('aucune erreur JS sur le tableau de bord', tb.evaluate("!!document.querySelector('.tb-bilan')"))
     tb.context.close()
+
+    print("Synchronisation des programmes")
+    # Un programme est un document de plus à garder cohérent entre appareils. Chaque
+    # contrôle décrit une façon concrète d'en perdre un, ou d'en corrompre un.
+    sy = page(OLD_SAVE)
+    sy.evaluate("closeDlg();ui.tab='reglages';renderMain()"); sy.wait_for_timeout(400)
+    sy.click('[data-act="fb-login"]'); sy.wait_for_timeout(1500)
+    sy.click('[data-act="modal:1"]'); sy.wait_for_timeout(900); sy.evaluate("closeDlg()")
+    check('compte simulé connecté pour les tests de synchro', sy.evaluate("fbOn()"))
+    sy.evaluate("""window.PG=(id,extra={})=>({id,name:'Prog '+id,weeks:8,days:[0,2,4],routineIds:[],
+      start:monday(Date.now()),deload:[8],prog:{kind:'charge',step:2.5},status:'suspendu',done:{},moved:{},
+      profile:{},updated:1000,...extra});
+      window.pgCles=x=>JSON.stringify([...(x.programs||[])].sort((p,q)=>p.id<q.id?-1:1));true""")
+
+    check('deux appareils : les programmes des deux côtés sont réunis', sy.evaluate("""()=>{
+      const c=combineData({...S,programs:[PG('a1')]},{...S,programs:[PG('b1')]});
+      return c.programs.map(p=>p.id).sort().join()==='a1,b1'}"""))
+    check('un appareil sans programme n’efface pas ceux du cloud', sy.evaluate("""async()=>{
+      const avant=JSON.stringify(S);
+      S.programs=[PG('cloud1')];save();await fbPush();
+      S=JSON.parse(avant);S.programs=[];knownHistory=historyIndex(S);knownRoutines=revisionIndex(S.routines);save(false);
+      await fbPush();
+      return ((await fbRead()).programs||[]).some(p=>p.id==='cloud1')}"""))
+    check('le programme d’un appareil arrive sur l’autre à la synchro', sy.evaluate("""()=>
+      (S.programs||[]).some(p=>p.id==='cloud1')"""))
+    check('un ancien client qui réécrit le cloud sans programmes est réparé', sy.evaluate("""async()=>{
+      S.programs=[PG('garde1')];save();await fbPush();
+      const db=JSON.parse(localStorage['mock-db']),k='users/'+fbUser.uid+'/chunks/0';
+      const b=JSON.parse(db[k].d);delete b.data.programs;db[k].d=JSON.stringify(b);localStorage['mock-db']=JSON.stringify(db);
+      await fbPush();
+      return ((await fbRead()).programs||[]).some(p=>p.id==='garde1')}"""))
+    check('récupération sur un téléphone neuf : les programmes du cloud sont gardés', sy.evaluate("""async()=>{
+      const neuf=JSON.parse(JSON.stringify(S));
+      const cloud=JSON.parse(JSON.stringify(S));cloud.programs=[PG('recup1')];
+      Object.assign(S,{history:[],custom:[],body:[],measures:[],programs:[],routines:[]});S.active=null;
+      const ok=await applyCloud(cloud);
+      const garde=ok&&S.programs.some(p=>p.id==='recup1');
+      S=neuf;return garde}"""))
+    check('import « Fusionner » ajoute les programmes du fichier', sy.evaluate("""()=>{
+      const d=JSON.parse(JSON.stringify(S));d.programs=[PG('imp1')];S.programs=[];
+      mergeImport(d);const ok=S.programs.some(p=>p.id==='imp1');
+      const dit=/programme/.test(MODAL&&MODAL.html||'');closeDlg();return ok&&dit}"""))
+    check('import « Fusionner » ne remplace pas un programme local plus récent', sy.evaluate("""()=>{
+      const d=JSON.parse(JSON.stringify(S));d.programs=[PG('m1',{updated:1000,name:'Ancien'})];
+      S.programs=[PG('m1',{updated:9000,name:'Récent'})];mergeImport(d);closeDlg();
+      return S.programs.find(p=>p.id==='m1').name==='Récent'}"""))
+    check('séance cochée sur un appareil, report sur l’autre : rien n’est perdu', sy.evaluate("""()=>{
+      const a=PG('x',{updated:2000,done:{'1:0':5}}),b=PG('x',{updated:3000,moved:{'1:2':99}});
+      const c=combineData({...S,programs:[a]},{...S,programs:[b]}).programs.find(p=>p.id==='x');
+      return c.done['1:0']===5&&c.moved['1:2']===99&&c.updated>=3000}"""))
+    check('une séance cochée ne se décoche pas toute seule par la fusion', sy.evaluate("""()=>{
+      const a=PG('y',{updated:9000,done:{}}),b=PG('y',{updated:1000,done:{'2:0':7}});
+      return combineData({...S,programs:[a]},{...S,programs:[b]}).programs.find(p=>p.id==='y').done['2:0']===7}"""))
+    check('un seul programme actif après fusion, le plus récent', sy.evaluate("""()=>{
+      const c=combineData({...S,programs:[PG('a',{status:'actif',updated:2000})]},
+                          {...S,programs:[PG('b',{status:'actif',updated:3000})]}).programs;
+      return c.filter(p=>p.status==='actif').map(p=>p.id).join()==='b'&&c.length===2}"""))
+    check('programme supprimé sur un appareil : il ne ressuscite pas', sy.evaluate("""()=>{
+      const a=PG('gone');
+      const l=combineData({...S,programs:[],removedItems:['programs/gone']},{...S,programs:[a]});
+      const r=combineData({...S,programs:[a]},{...S,programs:[],removedItems:['programs/gone']});
+      return !l.programs.some(p=>p.id==='gone')&&!r.programs.some(p=>p.id==='gone')}"""))
+    check('fusion répétable : la refaire ne change rien', sy.evaluate("""()=>{
+      const l={...S,programs:[PG('a'),PG('b',{done:{'1:0':1}})]},r={...S,programs:[PG('b',{updated:5000,moved:{'2:1':7}}),PG('c')]};
+      const une=combineData(l,r);return pgCles(une)===pgCles(combineData(une,r))}"""))
+    check('fusion symétrique : l’ordre des appareils ne change pas le résultat', sy.evaluate("""()=>{
+      const l={...S,programs:[PG('a'),PG('b',{done:{'1:0':1},updated:4000})]},r={...S,programs:[PG('b',{updated:5000,moved:{'2:1':7}}),PG('c')]};
+      return pgCles(combineData(l,r))===pgCles(combineData(r,l))}"""))
+    check('une sauvegarde sans programmes (ancienne version) reste lisible', sy.evaluate("""()=>{
+      const d=JSON.parse(JSON.stringify(S));delete d.programs;
+      try{checkedBackup(d);return true}catch(e){return false}}"""))
+    check('programmes abîmés refusés, champs inconnus d’une version future acceptés', sy.evaluate("""()=>{
+      const base=JSON.parse(JSON.stringify(S));
+      const mauvais=['x',{},[null],[{id:'a'},{id:'a'}],[{...PG('a'),done:'oops'}],[{...PG('a'),days:'x'}],[{...PG('a'),routineIds:[1]}],[{...PG('a'),weeks:'8'}]];
+      const refuses=mauvais.every(p=>{try{checkedBackup({...base,programs:p});return false}catch(e){return true}});
+      const bons=[[],[PG('a')],[{...PG('a'),champFutur:{x:1}}]].every(p=>{try{checkedBackup({...base,programs:p});return true}catch(e){return false}});
+      return refuses&&bons}"""))
+    check('routine supprimée au milieu : les autres gardent leur jour', sy.evaluate("""()=>{
+      S.routines=['r1','r2','r3'].map((id,i)=>({id,name:'R'+(i+1),exercises:[]}));
+      S.programs=[PG('al',{status:'actif',routineIds:['r1','r2','r3'],days:[0,2,4]})];
+      S.routines=S.routines.filter(x=>x.id!=='r2');
+      pgStatut('al','actif');
+      return S.plan[0]==='r1'&&S.plan[4]==='r3'&&!S.plan[2]}"""))
+    check('la prochaine séance suit la bonne routine malgré le trou', sy.evaluate("""()=>{
+      const p=S.programs.find(x=>x.id==='al');
+      p.start=monday(Date.now())+7*864e5;p.done={'1:0':1,'1:2':1};
+      const n=pgProchaine(p);return !!n&&n.cle==='1:4'&&!!n.routine&&n.routine.id==='r3'}"""))
+    check('dupliquer un programme à routine manquante garde les jours alignés', sy.evaluate("""()=>{
+      const c=pgDupliquer('al');if(!c)return false;
+      const r=c.routineIds.map(id=>S.routines.find(x=>x.id===id));
+      return c.routineIds.length===3&&!r[1]&&!!r[2]&&r[2].name==='R3'}"""))
+    check('cocher, décocher et reporter portent chacun leur date', sy.evaluate("""()=>{
+      const p=PG('u',{updated:1});S.programs=[p];const t=Date.now()-5;
+      pgCocher('u','1:0',true);const a=p.done['1:0']>=t;
+      pgCocher('u','1:0',false);const b=!p.done['1:0']&&p.undone['1:0']>=t;
+      pgReporter('u','1:1',5);const c=p.movedAt['1:1']>=t;
+      pgStatut('u','suspendu');return a&&b&&c&&p.updated>=t}"""))
+    check('décocher sur un appareil l’emporte sur une coche plus ancienne ailleurs', sy.evaluate("""()=>{
+      const a=PG('z',{done:{'1:0':1000}}),b=PG('z',{undone:{'1:0':2000}});
+      const c=combineData({...S,programs:[a]},{...S,programs:[b]}).programs.find(p=>p.id==='z');
+      return !c.done['1:0']&&c.undone['1:0']===2000}"""))
+    check('cocher de nouveau après décocher l’emporte', sy.evaluate("""()=>{
+      const a=PG('z2',{done:{'1:0':3000}}),b=PG('z2',{undone:{'1:0':2000}});
+      const c=combineData({...S,programs:[a]},{...S,programs:[b]}).programs.find(p=>p.id==='z2');
+      return c.done['1:0']===3000&&!(c.undone||{})['1:0']}"""))
+    sy.context.close()
 
     print('Séance laissée ouverte')
     pg = page(OLD_SAVE)

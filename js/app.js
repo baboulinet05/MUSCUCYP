@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='7.0';
+const APP_VERSION='7.0.1';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -1075,6 +1075,9 @@ function mergeImport(d){
   S.routines=mergeVersions(S.routines,d.routines||[],new Set(),true);
   add.r=S.routines.length-before;
   knownRoutines=revisionIndex(S.routines);
+  const avantP=pgListe().length;
+  S.programs=pgFusion(S.programs,d.programs);
+  add.p=S.programs.length-avantP;
   [S.custom,add.c]=ajout(S.custom,d.custom,'id');
   [S.body,add.b]=ajout(S.body,d.body,'id');
   [S.measures,add.m]=ajout(S.measures,d.measures,'id');
@@ -1083,7 +1086,7 @@ function mergeImport(d){
   for(const o of ['goals','plan','vids'])
     S[o]={...(d[o]||{}),...(S[o]||{})};   // en cas de conflit, l'appareil courant gagne
   rebuildIndex();save();ui.tab='historique';renderAll();
-  const bouts=[[add.h,'séance'],[add.r,'routine'],[add.c,'exercice perso'],[add.b,'pesée'],[add.m,'mesure']]
+  const bouts=[[add.h,'séance'],[add.r,'routine'],[add.p,'programme'],[add.c,'exercice perso'],[add.b,'pesée'],[add.m,'mesure']]
     .filter(([n])=>n>0).map(([n,l])=>`${n} ${l}${n>1?'s':''}`);
   openDlg({title:'Fusion terminée',
     html:`<p class="dtext">${bouts.length?'Ajouté : '+bouts.join(', ')+'.':'Rien de nouveau : cette sauvegarde était déjà entièrement présente.'}</p>
@@ -2005,6 +2008,7 @@ function checkedBackup(d){
     (d.custom||[]).some(x=>typeof x.name!=='string')||
     ['deletedWorkouts','fav','removedItems'].some(k=>d[k]!=null&&(!Array.isArray(d[k])||!d[k].every(safeId)))||
     (d.badges!=null&&!Array.isArray(d.badges))||
+    (d.programs!=null&&!pgValide(d.programs))||
     (d.active!=null&&(!record(d.active)||!Array.isArray(d.active.exercises)||!d.active.exercises.every(e=>record(e)&&safeId(e.exId)&&Array.isArray(e.sets)&&e.sets.every(record))))||
     ['settings','plan','goals','vids'].some(k=>d[k]!=null&&!record(d[k])))throw new Error('Sauvegarde incomplète ou illisible.');
   return d
@@ -2049,6 +2053,7 @@ function combineData(local,remote){
   combined.removedItems=[...deleted];
   for(const k of ['custom','body','measures'])combined[k]=combined[k].filter(x=>!deleted.has(k+'/'+x.id));
   combined.badges=[...new Set([...(local.badges||[]),...(remote.badges||[])])];
+  combined.programs=pgFusion(local.programs,remote.programs,pgSupprimes(deleted));
   return combined
 }
 // L'authentification SDK ne vaut pas accord pour envoyer le carnet de ce téléphone.
@@ -2122,8 +2127,11 @@ async function fbPush(manual){
     if(before!==JSON.stringify(S)){fbPending=true;return false}
     const changed=JSON.stringify(result.data)!==before;
     if(changed){
-      const {history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures}=result.data;
-      Object.assign(S,{history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures});
+      const {history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures,programs}=result.data;
+      const actifAvant=(pgActif()||{}).id;
+      Object.assign(S,{history,deletedWorkouts,workoutEpochs,removedItems,badges,custom,routines,body,measures,programs});
+      // un autre appareil a change de programme actif : le planning suit, comme a l'activation
+      if(((pgActif()||{}).id)!==actifAvant)pgAppliquerPlan(pgActif());
       rememberVersions()
     }
     delete S.restoreRequests;
@@ -2903,6 +2911,107 @@ const PG_PROG = {
 const pgListe = () => (S.programs || []);
 const pgActif = () => pgListe().find(p => p.status === 'actif') || null;
 const pgRoutines = p => (p.routineIds || []).map(id => S.routines.find(r => r.id === id)).filter(Boolean);
+/* Une routine par seance, dans l'ordre des jours, avec un trou quand elle a ete supprimee.
+   Filtrer les routines manquantes (pgRoutines) decale toutes les suivantes d'un jour : la
+   seance du vendredi se retrouvait programmee le mercredi. Tout ce qui associe une routine
+   a un jour passe par cette liste alignee. */
+const pgRoutinesAlignees = p => (p.routineIds || []).map(id => S.routines.find(r => r.id === id) || null);
+
+/* ================= Programmes : validation et fusion entre appareils =================
+   Un programme se modifie sur plusieurs appareils a la fois. Garder « le dernier qui
+   parle » ferait perdre les seances cochees sur l'autre telephone, donc on fusionne champ
+   par champ. Toutes les regles sont commutatives et repetables : fusionner deux fois, ou
+   dans l'autre sens, donne le meme programme.
+   - absent d'un cote : garde. Supprime (removedItems « programs/id ») : disparait partout.
+   - champs du programme (nom, statut, jours, routines...) : le plus recent (updated) gagne.
+   - chaque seance cochee ou decochee porte sa date : la derniere action sur elle gagne,
+     et a egalite la seance reste cochee : on ne perd jamais une seance faite.
+   - chaque report porte sa date : le dernier gagne.
+   - un seul programme actif : celui qui l'est devenu en dernier. */
+const PG_CHAMPS = ['id', 'name', 'weeks', 'days', 'routineIds', 'start', 'deload', 'prog', 'status', 'profile', 'updated', 'done', 'undone', 'moved', 'movedAt'];
+const PG_TABLES = ['done', 'undone', 'moved', 'movedAt'];
+
+/* Forme canonique : mêmes champs dans le même ordre, tables triees. Sert a comparer deux
+   programmes sans que l'ordre d'ecriture des cles ne compte. Les champs qu'une version
+   future ajouterait sont conserves, jamais jetes. */
+function pgCanon(p) {
+  const tri = o => Object.fromEntries(Object.keys(o || {}).sort().map(k => [k, o[k]]));
+  const out = {};
+  for (const k of PG_CHAMPS) if (p[k] !== undefined) out[k] = PG_TABLES.includes(k) ? tri(p[k]) : p[k];
+  for (const k of Object.keys(p).sort()) if (!(k in out)) out[k] = p[k];
+  return out;
+}
+const pgJSON = p => JSON.stringify(pgCanon(p));
+
+/* Le plus recent des deux ; a egalite, un choix stable (jamais depend de l'ordre). */
+function pgPlusRecent(a, b) {
+  const ta = a.updated || 0, tb = b.updated || 0;
+  if (ta !== tb) return ta > tb ? a : b;
+  return pgJSON(a) >= pgJSON(b) ? a : b;
+}
+
+function pgFusion2(a, b) {
+  if (pgJSON(a) === pgJSON(b)) return a;
+  const w = pgPlusRecent(a, b), l = w === a ? b : a;
+  const out = Object.assign({}, l, w);
+  const de = (p, k) => p[k] || {};
+  const done = {}, undone = {};
+  for (const k of new Set([...Object.keys(de(a, 'done')), ...Object.keys(de(b, 'done')), ...Object.keys(de(a, 'undone')), ...Object.keys(de(b, 'undone'))])) {
+    const td = Math.max(de(a, 'done')[k] || 0, de(b, 'done')[k] || 0);
+    const tu = Math.max(de(a, 'undone')[k] || 0, de(b, 'undone')[k] || 0);
+    if (td > 0 && td >= tu) done[k] = td; else if (tu > 0) undone[k] = tu;
+  }
+  const moved = {}, movedAt = {};
+  for (const k of new Set([...Object.keys(de(a, 'moved')), ...Object.keys(de(b, 'moved'))])) {
+    const va = de(a, 'moved')[k], vb = de(b, 'moved')[k];
+    const ta = de(a, 'movedAt')[k] || 0, tb = de(b, 'movedAt')[k] || 0;
+    let v, t;
+    if (va === undefined) { v = vb; t = tb; }
+    else if (vb === undefined) { v = va; t = ta; }
+    else if (ta !== tb) { v = ta > tb ? va : vb; t = Math.max(ta, tb); }
+    else { v = Math.max(va, vb); t = ta; }   // sans date (donnees 7.0) : le report le plus tardif
+    moved[k] = v; if (t) movedAt[k] = t;
+  }
+  out.done = done; out.moved = moved;
+  if (Object.keys(undone).length) out.undone = undone; else delete out.undone;
+  if (Object.keys(movedAt).length) out.movedAt = movedAt; else delete out.movedAt;
+  const u = Math.max(a.updated || 0, b.updated || 0);
+  if (u) out.updated = u;
+  return pgCanon(out);
+}
+
+function pgFusion(locaux, distants, supprimes = new Set()) {
+  const rows = new Map();
+  for (const p of [...(locaux || []), ...(distants || [])]) {
+    if (!p || typeof p !== 'object' || !p.id || supprimes.has(p.id)) continue;
+    const prev = rows.get(p.id);
+    rows.set(p.id, prev ? pgFusion2(prev, p) : p);
+  }
+  let liste = [...rows.values()];
+  const actifs = liste.filter(p => p.status === 'actif');
+  if (actifs.length > 1) {
+    const g = actifs.reduce((x, y) => pgPlusRecent(x, y));
+    liste = liste.map(p => p.status === 'actif' && p !== g ? Object.assign({}, p, {status: 'suspendu'}) : p);
+  }
+  return liste;
+}
+
+/* Forme minimale pour qu'un programme soit manipulable sans risque. On exige les types,
+   pas les valeurs exactes : un champ inconnu d'une version future passe, un champ qui
+   aurait le mauvais type (et ferait planter l'ecran) est refuse. */
+function pgValide(l) {
+  const nombre = x => typeof x === 'number' && Number.isFinite(x);
+  const table = x => x === undefined || (record(x) && Object.values(x).every(nombre));
+  return Array.isArray(l) && new Set(l.map(p => p && p.id)).size === l.length && l.every(p =>
+    record(p) && safeId(p.id) && typeof p.name === 'string' && nombre(p.weeks) && p.weeks >= 1 && p.weeks <= 104 &&
+    Array.isArray(p.days) && p.days.every(d => Number.isInteger(d) && d >= 0 && d <= 6) &&
+    Array.isArray(p.routineIds) && p.routineIds.every(safeId) && nombre(p.start) && typeof p.status === 'string' &&
+    PG_TABLES.every(k => table(p[k])) &&
+    (p.deload === undefined || (Array.isArray(p.deload) && p.deload.every(Number.isInteger))) &&
+    (p.prog === undefined || record(p.prog)) && (p.updated === undefined || nombre(p.updated)));
+}
+/* Les programmes supprimes (par un futur « supprimer ») voyagent comme les autres suppressions. */
+const pgSupprimes = removed => new Set([...(removed || [])].filter(k => k.startsWith('programs/')).map(k => k.slice(9)));
 
 /* Une semaine de recuperation est une semaine du programme, pas un reglage separe. */
 const pgRecup = (p, sem) => (p.deload || []).includes(sem);
@@ -2940,7 +3049,7 @@ function pgProchaine(p) {
       const k = sem + ':' + j;
       if (p.done && p.done[k]) continue;
       const quand = pgDate(p, sem, j);
-      const r = pgRoutines(p)[jours.indexOf(j) % Math.max(1, pgRoutines(p).length)];
+      const R = pgRoutinesAlignees(p), r = R[(p.days || []).indexOf(j) % Math.max(1, R.length)] || undefined;
       const item = {sem, jour: j, cle: k, quand, routine: r, recup: pgRecup(p, sem)};
       /* Une seance en retard passe avant une seance a venir : sans ca on ne la voit
          jamais, et on ne peut donc pas la reporter. */
@@ -2997,11 +3106,11 @@ function pgCreer(o) {
     routineIds: routines.map(r => r.id), start: monday(Date.now()),
     deload: o.deload || (+o.weeks >= 8 ? [Math.ceil(+o.weeks / 2), +o.weeks] : [+o.weeks]),
     prog: {kind: o.progKind || 'charge', step: +o.progStep || 2.5},
-    status: 'actif', done: {}, moved: {},
+    status: 'actif', done: {}, moved: {}, updated: Date.now(),
     profile: {goal: o.goal, lvl: o.lvl, dur: +o.dur, gymId: o.gymId || ''}
   };
   // un seul programme actif a la fois : les autres passent en pause, rien n'est perdu
-  pgListe().forEach(x => { if (x.status === 'actif') x.status = 'suspendu'; });
+  pgListe().forEach(x => { if (x.status === 'actif') { x.status = 'suspendu'; x.updated = Date.now(); } });
   S.programs = pgListe().concat([p]);
   S.plan = {}; jours.forEach((d, i) => { if (routines[i]) S.plan[d] = routines[i].id; });
   S.settings.weekGoal = jours.length;
@@ -3010,36 +3119,46 @@ function pgCreer(o) {
 
 function pgDupliquer(id) {
   const o = pgListe().find(x => x.id === id); if (!o) return null;
-  const copies = pgRoutines(o).map(r => Object.assign({}, r, {id: uid(), name: r.name}));
-  S.routines = S.routines.concat(copies);
+  /* Une routine manquante garde sa place : sans ca, la copie decalerait les suivantes. */
+  const copies = pgRoutinesAlignees(o).map(r => r ? Object.assign({}, r, {id: uid(), name: r.name}) : null);
+  S.routines = S.routines.concat(copies.filter(Boolean));
   const p = Object.assign({}, o, {
-    id: uid(), name: o.name + ' (copie)', routineIds: copies.map(r => r.id),
-    start: monday(Date.now()), status: 'suspendu', done: {}, moved: {}
+    id: uid(), name: o.name + ' (copie)', routineIds: copies.map((r, i) => r ? r.id : o.routineIds[i]),
+    start: monday(Date.now()), status: 'suspendu', done: {}, moved: {}, updated: Date.now()
   });
+  delete p.undone; delete p.movedAt;
   S.programs = pgListe().concat([p]); save(); return p;
 }
 
+/* Le planning de la semaine reprend les jours et routines du programme actif. */
+function pgAppliquerPlan(p) {
+  if (!p) return;
+  S.plan = {};
+  const R = pgRoutinesAlignees(p);
+  (p.days || []).forEach((d, i) => { if (R[i]) S.plan[d] = R[i].id; });
+}
 function pgStatut(id, statut) {
   const p = pgListe().find(x => x.id === id); if (!p) return;
-  if (statut === 'actif') pgListe().forEach(x => { if (x.id !== id && x.status === 'actif') x.status = 'suspendu'; });
-  p.status = statut;
-  if (statut === 'actif') {
-    S.plan = {};
-    const R = pgRoutines(p);
-    (p.days || []).forEach((d, i) => { if (R[i]) S.plan[d] = R[i].id; });
-  }
+  const t = Date.now();
+  if (statut === 'actif') pgListe().forEach(x => { if (x.id !== id && x.status === 'actif') { x.status = 'suspendu'; x.updated = t; } });
+  p.status = statut; p.updated = t;
+  if (statut === 'actif') pgAppliquerPlan(p);
   save();
 }
 
 /* Reporter une seance manquee : on deplace la date, on ne supprime jamais la seance. */
 function pgReporter(id, cle, vers) {
   const p = pgListe().find(x => x.id === id); if (!p) return;
-  p.moved = p.moved || {}; p.moved[cle] = vers; save();
+  p.moved = p.moved || {}; p.moved[cle] = vers;
+  p.movedAt = p.movedAt || {}; p.movedAt[cle] = Date.now(); save();
 }
 function pgCocher(id, cle, fait) {
   const p = pgListe().find(x => x.id === id); if (!p) return;
   p.done = p.done || {};
-  if (fait) p.done[cle] = Date.now(); else delete p.done[cle];
+  /* Cocher et decocher sont dates tous les deux : c'est la derniere action sur la seance
+     qui l'emporte entre deux appareils, au lieu qu'une coche disparaisse ou revienne. */
+  if (fait) { p.done[cle] = Date.now(); if (p.undone) delete p.undone[cle]; }
+  else { delete p.done[cle]; p.undone = p.undone || {}; p.undone[cle] = Date.now(); }
   save();
 }
 
@@ -3102,7 +3221,7 @@ const PROGRAMS=[
  {name:'Poids du corps',desc:'Sans matériel, juste une barre de traction.',r:[['Poids du corps',[['Pompes',4],['Tractions pronation',4],['Squat poids du corps',4],['Dips',3],['Fentes marchées poids du corps',3],['Planche (gainage)',3],['Relevés de genoux suspendu',3]]]]}];
 function progRoutines(P){return P.r.map(([n,L])=>({id:uid(),name:n,prog:P.name,exercises:L.map(([e,k])=>({exId:slugify(e),rest:S.settings.rest,sets:Array.from({length:k},()=>({t:'n',a:'',b:''}))})).filter(e=>EXI[e.exId])}))}
 function pgSemaineHTML(p, sem) {
-  const R = pgRoutines(p), jours = (p.days || []);
+  const R = pgRoutinesAlignees(p), jours = (p.days || []);
   const lignes = jours.map((j, i) => {
     const cle = sem + ':' + j, fait = !!(p.done || {})[cle], d = pgDate(p, sem, j), r = R[i];
     const retard = !fait && d < monday(Date.now()) + dow(Date.now()) * 864e5;
