@@ -66,7 +66,7 @@ const BUILTIN=[];
   if(typeof OEIMG!=='undefined')for(const id in OEIMG){const[k,one]=OEIMG[id].split(':');const I=INFO[id]||(INFO[id]={s:[]});if(I.img||I.rp)continue;I.oe=k;I.oe1=!!one}})();
 
 const KEY='carnet-fonte-v1';
-const APP_VERSION='7.2.1';
+const APP_VERSION='7.4';
 /* ================= Appli Android (Capacitor) ================= */
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const CP=NATIVE?window.Capacitor.Plugins:{};
@@ -567,36 +567,48 @@ function homeHero(){
     <div class="btnrow"><button class="btn btn-primary" data-act="${active?"resume":next?"start-routine:"+esc(next.routine.id):"start-empty"}">${icon("play")}${active?"Reprendre":next?"Démarrer":"Démarrer une séance vide"}</button>
     <button class="btn btn-soft" data-act="plan-open">${icon("cal")}Planning</button></div></section>`
 }
+/* Accueil personnalisable : ordre des blocs, blocs masquables et deux indicateurs au choix.
+   Les réglages par défaut reproduisent l'accueil d'origine ; rien n'est caché tant qu'on ne touche à rien. */
+const HOME_BLOCKS=[['stats','Statistiques de la semaine',1],['plan','Prochaine séance et planning',0],['tools','Échauffement et générateur',1],['recup','Récupération musculaire',1],['routines','Routines',0],['neglect','Muscles à ne pas oublier',1],['goals','Objectifs',1],['body','Corps et mesures',1]];
+const HOME_KPIS={sem:'Séances de la semaine',vol:'Volume de la semaine',mois:'Séances du mois',temps:'Temps de la semaine'};
+function homeOrder(){const known=HOME_BLOCKS.map(b=>b[0]),o=(S.settings.homeOrder||[]).filter(k=>known.includes(k));return[...new Set([...o,...known.filter(k=>!o.includes(k))])]}
+function homeHidden(k){const b=HOME_BLOCKS.find(x=>x[0]===k);return!!(b&&b[2]&&(S.settings.homeHide||[]).includes(k))}
+function homeKpis(){const k=(S.settings.kpis||[]).filter(x=>x in HOME_KPIS);return[k[0]||'sem',k[1]||'vol']}
+function homeKpi(k,thisWeek){
+  if(k==='sem')return`<div class="mini"><span class="k">Cette semaine</span><span class="v">${S.settings.weekGoal?`${thisWeek.length} / ${S.settings.weekGoal} séances`:`${thisWeek.length} séance${thisWeek.length>1?'s':''}`}</span>${S.settings.weekGoal?`<span class="wkbar" aria-hidden="true">${Array.from({length:S.settings.weekGoal},(_,i)=>`<i class="${i<thisWeek.length?'on':''}"></i>`).join('')}</span>`:''}</div>`;
+  if(k==='vol')return`<div class="mini"><span class="k">Volume semaine</span><span class="v">${fmtVol(thisWeek.reduce((a,w)=>a+wVolume(w),0))}</span></div>`;
+  if(k==='mois'){const n=S.history.filter(w=>w.start>=mStart(mKey(Date.now()))).length;return`<div class="mini"><span class="k">Séances du mois</span><span class="v">${n}</span></div>`}
+  const min=Math.round(thisWeek.reduce((a,w)=>a+Math.max(0,(w.end||w.start)-w.start),0)/6e4);
+  return`<div class="mini"><span class="k">Temps de la semaine</span><span class="v">${min>=60?Math.floor(min/60)+' h '+String(min%60).padStart(2,'0'):min+' min'}</span></div>`}
 function seanceView(){
   const wk=monday(Date.now());const thisWeek=S.history.filter(w=>w.start>=wk);
   const R=S.routines;
-  return`<div class="wrap">
-  <header class="vh"><div><p class="eyebrow">${esc(cap(fmtDay(Date.now())))}</p><h1>Séance</h1></div></header>
-  ${homeHero()}
-  ${S.history.length?`<div class="today-line">
-    <div class="mini"><span class="k">Cette semaine</span><span class="v">${S.settings.weekGoal?`${thisWeek.length} / ${S.settings.weekGoal} séances`:`${thisWeek.length} séance${thisWeek.length>1?'s':''}`}</span>${S.settings.weekGoal?`<span class="wkbar" aria-hidden="true">${Array.from({length:S.settings.weekGoal},(_,i)=>`<i class="${i<thisWeek.length?'on':''}"></i>`).join('')}</span>`:''}</div>
-    <div class="mini"><span class="k">Volume semaine</span><span class="v">${fmtVol(thisWeek.reduce((a,w)=>a+wVolume(w),0))}</span></div>
-  </div>`:`<div class="hello"><b>Première séance</b><span>Démarre une séance vide et ajoute tes exercices au fur et à mesure, ou crée une routine pour les retrouver d'un seul coup la prochaine fois.</span></div>`}
-  ${syncLate()?`<div class="bkp" data-sync-late="1"><p><b>Sauvegarde en ligne en retard</b>Rien n'est parti sur ton compte Google depuis <b>${syncLate()} jours</b>. ${S.settings.syncErr?esc(S.settings.syncErr)+' ':''}Tes séances ne sont que sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="sync-retry">Réessayer</button><button class="btn btn-soft sm" data-act="sync-later">Plus tard</button></div></div>`:''}
-  ${backupDue()?`<div class="bkp"><p><b>Sauvegarde tes données</b>${S.settings.lastExport?`Dernier export il y a ${Math.floor((Date.now()-S.settings.lastExport)/864e5)} jours.`:'Tu n\'as encore jamais exporté.'} Tout est stocké sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="export">Exporter</button><button class="btn btn-soft sm" data-act="bkp-later">Plus tard</button></div></div>`:''}
-  ${!S.active&&homeNext()?`<button class="btn btn-soft block" data-act="start-empty">${icon('plus')}Démarrer une séance vide</button>`:''}
-  ${planCardHTML()||nextHTML()}
-  ${S.active?'':`<div class="btnrow two"><button class="btn btn-soft" data-act="wu-start">${icon('flame')}Échauffement</button><button class="btn btn-soft" data-act="gen-open">${icon('zap')}Générer</button></div>`}
-  ${deloadCardHTML()}
-  ${recCardHTML()}
-  <div class="sec-head"><h2>Routines</h2><button class="icon-btn" data-act="new-routine" aria-label="Nouvelle routine" title="Nouvelle routine">${icon('plus')}</button></div>
+  const B={
+    stats:()=>S.history.length?`<div class="today-line">${homeKpis().map(k=>homeKpi(k,thisWeek)).join('')}</div>`:'',
+    plan:()=>`${!S.active&&homeNext()?`<button class="btn btn-soft block" data-act="start-empty">${icon('plus')}Démarrer une séance vide</button>`:''}${planCardHTML()||nextHTML()}`,
+    tools:()=>`${S.active?'':`<div class="btnrow two"><button class="btn btn-soft" data-act="wu-start">${icon('flame')}Échauffement</button><button class="btn btn-soft" data-act="gen-open">${icon('zap')}Générer</button></div>`}
+  ${deloadCardHTML()}`,
+    recup:()=>`${recCardHTML()}`,
+    routines:()=>`  <div class="sec-head"><h2>Routines</h2><button class="icon-btn" data-act="new-routine" aria-label="Nouvelle routine" title="Nouvelle routine">${icon('plus')}</button></div>
   <div class="sec-tools"><button class="btn-ghost" data-act="import-routine">${icon('link')}Importer</button><button class="btn-ghost" data-act="plan-open">${icon('cal')}Planning</button><button class="btn-ghost" data-act="programs">${icon('layers')}Programmes</button></div>
   ${R.length?`<div class="rgrid">${R.map(r=>{const n=r.exercises.reduce((a,e)=>a+e.sets.length,0);return`<article class="card rcard">
     <div class="rc-top"><h3>${esc(r.name)}</h3><button class="icon-btn" data-act="routine-menu:${r.id}" aria-label="Options de la routine">${icon('dots')}</button></div>
     <p class="rc-ex">${esc(r.exercises.map(e=>ex(e.exId).name).join(', '))||'Aucun exercice'}</p>
     <div class="rc-meta num">${r.exercises.length} exercice${r.exercises.length>1?'s':''} · ${n} séries</div>
     <button class="btn btn-soft block" data-act="start-routine:${r.id}">${icon('play')}Démarrer</button></article>`}).join('')}</div>`
-  :`<div class="empty">${platesHTML()}<b>Pas encore de routine</b>Crée ta première routine ou enregistre une séance terminée comme routine.</div>`}
-  ${neglectHTML()}
-  ${Object.keys(S.goals||{}).length?`<div class="sec-head"><h2>Objectifs</h2></div><div class="goals">${Object.keys(S.goals).map(id=>{const X=ex(id);return`<button class="card grow" data-act="ex-open:${id}">${avHTML(X,'sm')}<span class="gr-m"><span class="t">${esc(X.name)}</span>${goalBar(id)}</span></button>`}).join('')}</div>`:''}
-  <div class="sec-head"><h2>Corps</h2></div>
+  :`<div class="empty">${platesHTML()}<b>Pas encore de routine</b>Crée ta première routine ou enregistre une séance terminée comme routine.</div>`}`,
+    neglect:()=>`${neglectHTML()}`,
+    goals:()=>`${Object.keys(S.goals||{}).length?`<div class="sec-head"><h2>Objectifs</h2></div><div class="goals">${Object.keys(S.goals).map(id=>{const X=ex(id);return`<button class="card grow" data-act="ex-open:${id}">${avHTML(X,'sm')}<span class="gr-m"><span class="t">${esc(X.name)}</span>${goalBar(id)}</span></button>`}).join('')}</div>`:''}`,
+    body:()=>`  <div class="sec-head"><h2>Corps</h2></div>
   ${bodyCardHTML()}
-  ${measCardHTML()}
+  ${measCardHTML()}`};
+  return`<div class="wrap">
+  <header class="vh"><div><p class="eyebrow">${esc(cap(fmtDay(Date.now())))}</p><h1>Séance</h1></div></header>
+  ${homeHero()}
+  ${S.history.length?'':`<div class="hello"><b>Première séance</b><span>Démarre une séance vide et ajoute tes exercices au fur et à mesure, ou crée une routine pour les retrouver d'un seul coup la prochaine fois.</span></div>`}
+  ${syncLate()?`<div class="bkp" data-sync-late="1"><p><b>Sauvegarde en ligne en retard</b>Rien n'est parti sur ton compte Google depuis <b>${syncLate()} jours</b>. ${S.settings.syncErr?esc(S.settings.syncErr)+' ':''}Tes séances ne sont que sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="sync-retry">Réessayer</button><button class="btn btn-soft sm" data-act="sync-later">Plus tard</button></div></div>`:''}
+  ${backupDue()?`<div class="bkp"><p><b>Sauvegarde tes données</b>${S.settings.lastExport?`Dernier export il y a ${Math.floor((Date.now()-S.settings.lastExport)/864e5)} jours.`:'Tu n\'as encore jamais exporté.'} Tout est stocké sur ce téléphone.</p><div class="btnrow"><button class="btn btn-warn sm" data-act="export">Exporter</button><button class="btn btn-soft sm" data-act="bkp-later">Plus tard</button></div></div>`:''}
+  ${homeOrder().filter(k=>!homeHidden(k)).map(k=>B[k]()).join('')}
   ${!storageOK?`<p class="derr">Le stockage du navigateur est bloqué : tes données ne seront pas gardées. Ouvre l'app hors navigation privée.</p>`:''}
   </div>`}
 
@@ -665,6 +677,7 @@ function setView(){
   <section class="card setc"><h3>Apparence</h3>
     <div class="setrow"><span>Langue</span><select class="sel" data-f="lang">${[['auto','Automatique (langue du téléphone)'],['fr','Français'],['en','English']].map(([v,l])=>`<option value="${v}" ${(S.settings.lang||'auto')===v?'selected':''}>${l}</option>`).join('')}</select></div>
     <div class="setrow"><span>Thème</span><select class="sel" data-f="theme">${[['auto','Automatique (selon le téléphone)'],['light','Clair'],['dark','Sombre']].map(([v,l])=>`<option value="${v}" ${(S.settings.theme||'auto')===v?'selected':''}>${l}</option>`).join('')}</select></div></section>
+    <div class="setrow"><span>Accueil</span><button class="btn btn-soft sm" data-act="home-edit">Personnaliser</button></div>
   <section class="card setc"><h3>Annuaire d'exercices</h3>
     <div class="setrow"><span>Afficher tout l'annuaire<br><span class="muted" style="font-size:13px">ajoute les exercices sans illustration et les variantes rares (swiss ball, Bosu…)</span></span><button class="toggle ${S.settings.showRare?'on':''}" data-act="toggle-rare" role="switch" aria-checked="${!!S.settings.showRare}" aria-label="Afficher les variantes rares"></button></div>
     ${NATIVE?'':`<div class="setrow"><span>Images hors connexion<br><span class="muted" style="font-size:13px">${S.settings.mediaOffline?'Téléchargées le '+fmtShort(S.settings.mediaOffline):'Chargées au fil de l\'eau (environ 60 Mo pour tout)'}</span></span><button class="btn btn-soft sm" data-act="dl-media" id="dl-lbl">${dlBusy?'Téléchargement…':S.settings.mediaOffline?'Mettre à jour':'Tout télécharger'}</button></div>`}</section>
@@ -1102,6 +1115,10 @@ function mergeImport(d){
 const ACTS={
   'anim-play'(){playExerciseAnimation()},
   'gym-manage'(){gymManage()},
+  'home-edit'(){homeEdit()},
+  'home-mv'(k,d){const o=homeOrder(),i=o.indexOf(k),j=i+(+d);if(i<0||j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];S.settings.homeOrder=o;save();renderMain();homeEdit()},
+  'home-tg'(k){const h=new Set(S.settings.homeHide||[]);h.has(k)?h.delete(k):h.add(k);S.settings.homeHide=[...h];save();renderMain();homeEdit()},
+  'home-reset'(){delete S.settings.homeOrder;delete S.settings.homeHide;delete S.settings.kpis;save();renderMain()},
   'gym-edit'(id){gymEdit(id)},
   'express-toggle'(){
     if(!S.active)return;
@@ -1299,6 +1316,7 @@ document.addEventListener('change',e=>{const el=e.target,f=el.dataset&&el.datase
   else if(f==='replo'){S.settings.repLo=+el.value;if(S.settings.repHi<=S.settings.repLo)S.settings.repHi=S.settings.repLo+2;save();renderMain()}
   else if(f==='rephi'){S.settings.repHi=+el.value;if(S.settings.repLo>=S.settings.repHi)S.settings.repLo=Math.max(1,S.settings.repHi-2);save();renderMain()}
   else if(f==='theme'){S.settings.theme=el.value;save();applyTheme()}
+  else if(f.startsWith('kpi:')){const k=homeKpis();k[+f.slice(4)]=el.value;S.settings.kpis=k;save();renderMain()}
   else if(f==='tb-de'||f==='tb-a'){const E=tbEtat();E.perso[f==='tb-de'?'de':'a']=el.value;renderDetail()}
   else if(f&&f.startsWith('pg-done:')){const[,id,sem,j]=f.split(':');pgCocher(id,sem+':'+j,el.checked);renderDetail();renderMain()}
   else if(f&&f.startsWith('pg-kind:')){const p=pgListe().find(x=>x.id===f.slice(8));if(p){p.prog=Object.assign({},p.prog,{kind:el.value});save();renderDetail();renderMain()}}
@@ -1321,8 +1339,8 @@ const ACCENTS={rouge:{n:'Rouge',l:'#C62F2A',d:'#EE4B3F',sl:'#F7E2E0',sd:'#3A1D1B
    avant la 6.2 plutôt que de le supprimer, pour pouvoir revenir en arrière. */
 const accentHex=k=>ACCENTS.rouge[k];
 function isDark(){const t=S.settings.theme||'auto';return t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)}
-function applyAccent(){const r=document.documentElement.style,A=ACCENTS[S.settings.accent];if(!A||S.settings.accent==='rouge'){r.removeProperty('--accent');r.removeProperty('--accent-soft');return}
-  const d=isDark();r.setProperty('--accent',d?A.d:A.l);r.setProperty('--accent-soft',d?A.sd:A.sl)}
+function applyAccent(){const r=document.documentElement.style,A=ACCENTS[S.settings.accent];if(!A||S.settings.accent==='rouge'){r.removeProperty('--accent');r.removeProperty('--accent-soft');r.removeProperty('--accent-text');return}
+  const d=isDark();r.setProperty('--accent',d?A.d:A.l);r.setProperty('--accent-soft',d?A.sd:A.sl);r.setProperty('--accent-text',d?A.d:A.l)}
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyAccent)}catch(e){}
 function applyTheme(){const t=S.settings.theme||'auto';const r=document.documentElement;if(t==='auto')delete r.dataset.theme;else r.dataset.theme=t;applyAccent();
   document.querySelectorAll('meta[name="theme-color"]').forEach(m=>{if(t==='auto'){m.content=m.media&&m.media.includes('dark')?'#0E1012':'#F1F3F5'}else m.content=t==='dark'?'#0E1012':'#F1F3F5'})}
@@ -1652,6 +1670,26 @@ function genWorkout(o){const n={30:4,45:5,60:6,75:7,90:8}[o.dur]||5;const eq=gen
     C=C.map(x=>[sc(x),x]).sort((a,b)=>b[0]-a[0]);const X=C[0][1];used.add(X.id);words.add(firstWord(X.name));
     const comp=COMPOUND.test(norm(X.name));const reps=X.type==='t'?'45':comp?'8':'12';out.push({exId:X.id,rest:comp?150:75,sets:Array.from({length:comp&&n<=6?4:3},()=>({t:'n',a:'',b:reps}))})});
   return{name:'Séance générée · '+(o.zone==='auto'?'récup':GEN_ZONES[o.zone][0].split(' (')[0].toLowerCase()),exercises:out}}
+/* Raccourcis de l'écran d'accueil du téléphone (?start=vide ou ?start=derniere) :
+   démarrent une séance sans passer par les menus, et jamais par-dessus une séance en cours. */
+function startShortcut(){
+  let w='';try{w=new URLSearchParams(location.search).get('start')||''}catch(e){}
+  if(!w)return;try{history.replaceState(null,'',location.pathname+location.hash)}catch(e){}
+  if(S.active)return;
+  if(w==='vide')ACTS['start-empty']();
+  else if(w==='derniere'){const last=S.history[0],r=last&&S.routines.find(x=>x.name===last.name)||S.routines[0];if(r)ACTS['start-routine'](r.id);else ACTS['start-empty']()}
+}
+function homeEdit(){
+  const o=homeOrder(),K=homeKpis();
+  const rows=o.map((k,i)=>{const b=HOME_BLOCKS.find(x=>x[0]===k),hid=homeHidden(k);
+    return`<div class="setrow home-row"><span style="${hid?'opacity:.55':''}">${esc(b[1])}</span><span class="btnrow" style="flex:none;gap:4px">
+      ${b[2]?`<button class="btn btn-soft sm" data-act="home-tg:${k}" aria-pressed="${!hid}" aria-label="${hid?'Afficher':'Masquer'} : ${esc(b[1])}">${hid?'Afficher':'Masquer'}</button>`:''}
+      <button class="btn btn-soft sm" data-act="home-mv:${k}:-1" aria-label="Monter : ${esc(b[1])}" ${i===0?'disabled':''}>↑</button>
+      <button class="btn btn-soft sm" data-act="home-mv:${k}:1" aria-label="Descendre : ${esc(b[1])}" ${i===o.length-1?'disabled':''}>↓</button></span></div>`}).join('');
+  const sel=n=>`<select class="sel" data-f="kpi:${n}" aria-label="Indicateur ${n+1}">${Object.entries(HOME_KPIS).map(([k,l])=>`<option value="${k}" ${K[n]===k?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
+  openDlg({title:'Personnaliser l\'accueil',html:`<p class="dtext">Change l'ordre des blocs et masque ceux dont tu n'as pas besoin. Rien n'est supprimé.</p>${rows}<h3 style="margin:14px 0 6px">Mes deux indicateurs</h3><div class="btnrow">${sel(0)}${sel(1)}</div>`,
+    buttons:[{label:'Terminer',kind:'primary'},{label:'Tout remettre par défaut',kind:'soft',fn:()=>ACTS['home-reset']()}]})
+}
 function gymManage(){
   const gyms=S.settings.gyms||[];
   openDlg({title:'Mes salles',html:gyms.map(g=>`<button class="btn btn-soft block gym-row" data-act="gym-edit:${esc(g.id)}">${esc(g.name)} · ${g.equipment.length}</button>`).join(''),
@@ -3470,7 +3508,7 @@ if(S.active){ui.edMode='workout';ui.editorOpen=true}
 applyTheme();renderAll();save();
 setTimeout(()=>maybeInstallPrompt(),1200);
 if(MEDIA_MODE==='packs'){new MutationObserver(hydrate).observe(document.body,{childList:true,subtree:true});hydrate()}
-setTimeout(idbAdopt,180);setTimeout(()=>{try{pgSyncRecup()}catch(e){}},900);setTimeout(()=>{if(!location.hash&&onbShouldShow())onbStart()},250);setTimeout(checkShareLink,300);setTimeout(checkFriendLink,320);setTimeout(checkMonthReport,1200);setTimeout(checkYearReport,2200);setTimeout(()=>checkBadges(true),1500);setTimeout(bkDaily,4000);setTimeout(bkOfferEmpty,2500);setTimeout(activeStale,2800);setTimeout(storageCheck,5000);
+setTimeout(idbAdopt,180);setTimeout(()=>{try{pgSyncRecup()}catch(e){}},900);setTimeout(()=>{if(!location.hash&&onbShouldShow())onbStart()},250);setTimeout(checkShareLink,300);setTimeout(startShortcut,450);setTimeout(checkFriendLink,320);setTimeout(checkMonthReport,1200);setTimeout(checkYearReport,2200);setTimeout(()=>checkBadges(true),1500);setTimeout(bkDaily,4000);setTimeout(bkOfferEmpty,2500);setTimeout(activeStale,2800);setTimeout(storageCheck,5000);
 /* l'appli installée n'est pas rechargée entre deux ouvertures : on revérifie au retour au premier plan */
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(()=>{activeStale();storageCheck()},700)});
 if('serviceWorker'in navigator&&!NATIVE&&document.querySelector('link[rel="manifest"]')){navigator.serviceWorker.register('sw.js').catch(()=>{})}
