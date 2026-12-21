@@ -9,8 +9,24 @@ service cloud.firestore {
       allow update: if self(uid) && (resource.data.get('schema',1) < 2
         || request.resource.data.get('schema',1) >= 2);
     }
-    match /users/{uid}/{collectionName}/{document=**} {
-      allow read, write: if self(uid);
+    // Limites de taille : un compte ne peut stocker que des morceaux de sauvegarde (300 000
+    // caractères au plus, 350 000 tolérés) et des manifestes de copie quotidienne.
+    function chunkOK(d) {
+      return d.keys().hasOnly(['d']) && d.d is string && d.d.size() <= 350000;
+    }
+    match /users/{uid}/chunks/{i} {
+      allow read, delete: if self(uid);
+      allow create, update: if self(uid) && i.matches('[0-9]{1,3}') && chunkOK(request.resource.data);
+    }
+    match /users/{uid}/days/{day} {
+      allow read, delete: if self(uid);
+      allow create, update: if self(uid) && request.resource.data.keys().hasOnly(['n','t','sessions'])
+        && countOK(request.resource.data.n) && countOK(request.resource.data.t)
+        && countOK(request.resource.data.get('sessions',0));
+    }
+    match /users/{uid}/days/{day}/chunks/{i} {
+      allow read, delete: if self(uid);
+      allow create, update: if self(uid) && i.matches('[0-9]{1,3}') && chunkOK(request.resource.data);
     }
 
     // Chaque personne accorde son propre consentement. Chacune peut le révoquer.

@@ -150,9 +150,12 @@ with sync_playwright() as p:
     # celui que l'appli installée charge en premier : hors ligne, la connexion
     # et la synchro repartaient de zéro. Il doit être lisible après un usage.
     off.evaluate("fetch('lib/firebase/firebase-classique.js').then(r=>r.text())")
+    # La première visite n'est pas encore contrôlée par le service worker : la traduction n'est mise en
+    # cache qu'à la visite suivante. On la charge une fois, comme le ferait un second lancement.
+    off.evaluate("fetch('js/i18n-en.js?v='+APP_VERSION).then(r=>r.text())")
     offline.set_offline(True)
     off.reload()
-    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.5.2' && EN && BUILTIN.length===2016"))
+    check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.5.3' && EN && BUILTIN.length===2016"))
     check('SDK Google disponible hors ligne après un premier usage',off.evaluate("""async()=>{
       const r=await fetch('lib/firebase/firebase-classique.js');
       return r.ok && (await r.text()).includes('FBSDK')
@@ -264,6 +267,19 @@ with sync_playwright() as p:
     pg.evaluate("MODAL.buttons[0].fn()"); pg.wait_for_timeout(800)
     check('récupération depuis le compte Google', pg.evaluate("S.history.length") == 3)
     pg.evaluate("closeDlg()")
+    # Téléphone neuf : tout ce que l'utilisateur a saisi doit revenir, pas seulement les séances.
+    check('téléphone neuf : séances, routines, pesées, mesures, favoris et exercice perso reviennent', pg.evaluate("""async()=>{
+      S.body=[{id:'pz1',t:Date.now(),kg:80}];S.measures=[{id:'mz1',k:'bras',t:Date.now(),v:38}];
+      S.fav=['developpe-couche-barre'];S.custom=[{id:'cz1',name:'Mon exo',muscle:'pecs'}];
+      const routines=S.routines.length,history=S.history.length;
+      const ok1=await fbPush();
+      const neuf=JSON.parse(JSON.stringify(S));
+      Object.assign(S,{history:[],routines:[],body:[],measures:[],fav:[],custom:[]});S.active=null;
+      const cloud=await fbRead();const ok2=await applyCloud(cloud,fbUser.uid);
+      const ok=ok1&&ok2&&S.history.length===history&&S.routines.length===routines&&S.body.some(b=>b.id==='pz1')
+        &&S.measures.some(m=>m.id==='mz1')&&S.fav.includes('developpe-couche-barre')&&S.custom.some(c=>c.id==='cz1');
+      return ok}"""))
+    pg.evaluate("closeDlg()")
     pg.evaluate("S.settings.lbFb=true;S.settings.lbName='Moi';S.friends=[];save()")
     pg.evaluate("lbAddFriend('POTEUSER00000000000000000001','Kevin')"); pg.wait_for_timeout(400)
     db = json.loads(pg.evaluate("localStorage.getItem('mock-db')"))
@@ -322,17 +338,9 @@ with sync_playwright() as p:
       const ok=!await fbPush()&&localStorage['mock-db']===broken&&S.settings.syncFail>0;
       localStorage['mock-db']=good;return ok
     }"""))
-    check("migration Gist en lecture seule et répétable", pg.evaluate("""async()=>{
-      const old=gh,token=ghToken(),reads=[],n=S.history.length;
-      const data=JSON.parse(cloudPayload()).data;
-      data.history=[{...S.history[0],id:'ancien'}];
-      try{
-        setGhToken('fictif');S.settings.gistId='fictif';
-        gh=async(path,opt={})=>{reads.push(opt.method||'GET');return{files:{[GIST_FILE]:{content:JSON.stringify(data)}}}};
-        for(let i=0;i<2;i++){await migrateGist();const action=MODAL.buttons.find(b=>b.label==='Importer');closeDlg();await action.fn();await cloudPush()}
-        return S.history.length===n+1&&reads.join()==='GET,GET'
-      }finally{gh=old;setGhToken(token);S.settings.gistId=''}
-    }"""))
+    check("plus de synchro GitHub dans l'appli", pg.evaluate("typeof ghToken==='undefined'&&typeof cloudPush==='undefined'&&typeof migrateGist==='undefined'&&!document.body.innerHTML.includes('Gist')"))
+    _sw = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'sw.js'), encoding='utf8').read()
+    check("service worker : n'enregistre que l'accueil, si la réponse est valide", "r.ok&&r.type==='basic'&&isAccueil(req)" in _sw)
 
     check("deux éditions concurrentes conservées une seule fois", pg.evaluate("""()=>{
       const a={...S.history[0],name:'A',revision:'a',parents:['legacy']};
@@ -365,14 +373,6 @@ with sync_playwright() as p:
       if(!importRoutineData(d)||S.custom.length!==n)return false;
       d.e.pop();
       return !importRoutineData(d)&&S.custom.length===n+1&&S.routines.at(-1).exercises[0].exId===S.custom.at(-1).id
-    }"""))
-    check("Gist invalide refusé sans mutation des séances", pg.evaluate("""async()=>{
-      const before=JSON.stringify(S.history),old=gh;
-      try{
-        gh=async()=>({files:{[GIST_FILE]:{content:'{"history":[null],"routines":[]}'}}});
-        await cloudRead('fictif');return false
-      }catch(e){return before===JSON.stringify(S.history)}
-      finally{gh=old}
     }"""))
     check("séance en cours locale uniquement", pg.evaluate("""async()=>{
       const old=S.active;

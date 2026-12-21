@@ -15,7 +15,7 @@ Les données d'entraînement restent sur le téléphone (Réglages → Exporter 
 © 2026 baboulinet — tous droits réservés. Voir [LICENSE](LICENSE).
 
 ## Organisation du code
-- `index.html` : la page ; `css/app.css` : les styles ; `js/data.js` : l'annuaire d'exercices ; `js/app.js` : l'appli.
+- `index.html` : la page ; `css/app.css` : les styles ; `js/data.js` : l'annuaire d'exercices ; `js/base.js`, `ui.js`, `cloud.js`, `bilans.js`, `programmes.js` et `app.js` : l’appli, découpée par thème et chargée dans cet ordre.
 - `tests/run_tests.py` : tests automatiques (lancés par GitHub à chaque envoi, onglet Actions).
 - `tools/version.py 3.1` : change le numéro de version partout.
 - `store/make_store.py` : visuels de la fiche Play Store ; `mobile/` : versions Android et iPhone (voir `mobile/IPHONE.md`).
