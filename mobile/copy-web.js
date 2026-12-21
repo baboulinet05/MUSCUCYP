@@ -8,7 +8,7 @@ for(const d of ['lib','css','js'])fs.cpSync(path.join(src,d),path.join(dst,d),{r
 // Minifie app.js et data.js pour alléger le chargement (si esbuild est installé : npm install).
 try{
   const {transformSync}=require('esbuild');let avant=0,apres=0;
-  for(const f of ['app.js','data.js']){const p=path.join(dst,'js',f),t=fs.readFileSync(p,'utf8');
+  for(const f of fs.readdirSync(path.join(dst,'js')).filter(f=>f.endsWith('.js')&&f!=='i18n-en.js')){const p=path.join(dst,'js',f),t=fs.readFileSync(p,'utf8');
     const m=transformSync(t,{minify:true,target:'es2019',legalComments:'none',charset:'utf8'}).code;avant+=t.length;apres+=m.length;fs.writeFileSync(p,m)}
   console.log('minifié : '+Math.round(avant/1024)+' Ko -> '+Math.round(apres/1024)+' Ko')
 }catch(e){console.log('esbuild absent : fichiers copiés sans minification ('+e.message.split('\n')[0]+')')}
