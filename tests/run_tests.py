@@ -150,6 +150,9 @@ with sync_playwright() as p:
     # celui que l'appli installée charge en premier : hors ligne, la connexion
     # et la synchro repartaient de zéro. Il doit être lisible après un usage.
     off.evaluate("fetch('lib/firebase/firebase-classique.js').then(r=>r.text())")
+    # La première visite n'est pas encore contrôlée par le service worker : la traduction n'est mise en
+    # cache qu'à la visite suivante. On la charge une fois, comme le ferait un second lancement.
+    off.evaluate("fetch('js/i18n-en.js?v='+APP_VERSION).then(r=>r.text())")
     offline.set_offline(True)
     off.reload()
     check('démarrage PWA hors ligne, traduction et catalogue',off.evaluate("APP_VERSION==='7.5.3' && EN && BUILTIN.length===2016"))

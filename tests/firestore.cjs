@@ -39,6 +39,12 @@ async function run(){
     await deny(deleteDoc(doc(c,ab)));
     await allow(deleteDoc(doc(b,ab)));
     await deny(getDoc(doc(b,path)));
+    // Limites de taille : un morceau trop gros, un champ en trop ou un nom inattendu sont refusés.
+    await deny(setDoc(doc(a,'users/alice/chunks/0'),{d:'x'.repeat(350001)}));
+    await deny(setDoc(doc(a,'users/alice/chunks/0'),{d:'x',extra:'non'}));
+    await deny(setDoc(doc(a,'users/alice/chunks/abc'),{d:'x'}));
+    await deny(setDoc(doc(a,'users/alice/autre/0'),{d:'x'}));
+    await allow(setDoc(doc(a,'users/alice/chunks/1'),{d:'x'.repeat(300000)}));
     for(const p of ['users/alice','users/alice/chunks/0','users/alice/days/2026-01-01/chunks/0']){
       await allow(setDoc(doc(a,p),{d:'fictif'}));
       await allow(getDoc(doc(a,p)));
