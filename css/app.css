@@ -690,3 +690,8 @@ body.st-on{overflow:hidden}
 /* iPhone : la fiche ne doit jamais dépasser de l'écran, même avec un texte agrandi ou une image large */
 .sheet-body,.dwrap{min-width:0;overflow-wrap:anywhere}
 .exercise-stage img{max-width:100%}
+
+/* Essai graphique 7.5.x : accueil et réglages plus réguliers */
+.today-line{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.today-line .mini{padding:14px;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.setrow .sel{flex:0 1 auto;min-width:0;max-width:58%;text-overflow:ellipsis}
