@@ -7,12 +7,12 @@ name: Héberger le SDK Firebase
 # Servis depuis le même domaine que l'appli, ces soucis disparaissent, et le cache hors
 # ligne les garde avec le reste.
 #
-# À relancer à la main quand on change la version du SDK dans js/app.js.
+# À relancer à la main quand on change la version du SDK dans js/cloud.js.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version du SDK Firebase (doit correspondre à FB_V dans js/app.js)"
+        description: "Version du SDK Firebase (doit correspondre à FB_V dans js/cloud.js)"
         default: "13.1.0"
 jobs:
   vendor:
@@ -24,9 +24,9 @@ jobs:
         run: |
           V="${{ inputs.version }}"
           # la version doit correspondre à celle que le code attend, sinon l'API diffère
-          ATTENDU=$(grep -oP "FB_V='\K[0-9.]+" js/app.js)
+          ATTENDU=$(grep -oP "FB_V='\K[0-9.]+" js/cloud.js)
           if [ "$V" != "$ATTENDU" ]; then
-            echo "::error title=Version::js/app.js attend $ATTENDU, pas $V."
+            echo "::error title=Version::js/cloud.js attend $ATTENDU, pas $V."
             exit 1
           fi
           mkdir -p lib/firebase

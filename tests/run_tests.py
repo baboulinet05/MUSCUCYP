@@ -264,6 +264,19 @@ with sync_playwright() as p:
     pg.evaluate("MODAL.buttons[0].fn()"); pg.wait_for_timeout(800)
     check('récupération depuis le compte Google', pg.evaluate("S.history.length") == 3)
     pg.evaluate("closeDlg()")
+    # Téléphone neuf : tout ce que l'utilisateur a saisi doit revenir, pas seulement les séances.
+    check('téléphone neuf : séances, routines, pesées, mesures, favoris et exercice perso reviennent', pg.evaluate("""async()=>{
+      S.body=[{id:'pz1',t:Date.now(),kg:80}];S.measures=[{id:'mz1',k:'bras',t:Date.now(),v:38}];
+      S.fav=['developpe-couche-barre'];S.custom=[{id:'cz1',name:'Mon exo',muscle:'pecs'}];
+      const routines=S.routines.length,history=S.history.length;
+      const ok1=await fbPush();
+      const neuf=JSON.parse(JSON.stringify(S));
+      Object.assign(S,{history:[],routines:[],body:[],measures:[],fav:[],custom:[]});S.active=null;
+      const cloud=await fbRead();const ok2=await applyCloud(cloud,fbUser.uid);
+      const ok=ok1&&ok2&&S.history.length===history&&S.routines.length===routines&&S.body.some(b=>b.id==='pz1')
+        &&S.measures.some(m=>m.id==='mz1')&&S.fav.includes('developpe-couche-barre')&&S.custom.some(c=>c.id==='cz1');
+      return ok}"""))
+    pg.evaluate("closeDlg()")
     pg.evaluate("S.settings.lbFb=true;S.settings.lbName='Moi';S.friends=[];save()")
     pg.evaluate("lbAddFriend('POTEUSER00000000000000000001','Kevin')"); pg.wait_for_timeout(400)
     db = json.loads(pg.evaluate("localStorage.getItem('mock-db')"))
